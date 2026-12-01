@@ -1,0 +1,12 @@
+- [revision 4] 设计（详见 docs/plans/2026-12-01-pending-dedup-design.md）：
+- D1 只在 ChangesPanel 的 ugit 扁平分支过滤：构造 flat 时跳过 pendingPaths.has(path) 的条目；非 ugit 分支与宿主半完全不动。
+- D2 计数：新增 visibleChangeCount，ugit 下 = 五组文件里未被 pendingPaths 标记的个数；total 统一改用该值，驱动「变更 N」徽标与空态。
+- D3 选中态一致性：refresh 后清理 effect 里把「在 pendingPaths 中的路径」从 group 键 alive 集合排除；Ctrl+A 跳过 pending 路径；Shift/框选基于渲染项自然正确。
+- D4 移出/提交后清空/忽略跳过均无需额外改动（过滤随 pendingPaths 变化自动解除或保持）。
+- 不改：宿主半、stage/unstage、PENDING_KEY schema、词典。
+- [revision 5] 设计审查后修正（详见 docs/plans/2026-12-01-pending-dedup-design.md，已就地重写）：
+- D1 只在 ChangesPanel.changeItems 的 ugit 扁平分支构造 flat 时跳过 pendingPaths.has(path) 的条目，五组（含 ignored）一律过滤；待提交区渲染代码不动。否决的备选：宿主 summary/classify 过滤（污染只读接口、破坏其它消费方）、把待提交改造成 git stage（用户已否决）。
+- D2 新增 visibleChangeCount：ugit 下 = 四组（conflicted/staged/unstaged/untracked，不含 ignored，与现状 total 口径一致）中未被 pending 标记的个数；total 统一改用该值。空态条件收紧为「visibleChangeCount===0 && ignored.length===0 且（非 ugit 或 pendingPaths.size===0）」，避免「没有变更」空态与底部「待提交 N」并存。
+- D3 选中态：refresh/待提交变化清理 effect 构造 alive 时对四组 entry 仅在 !pendingPaths.has(path) 时才 add group 键（pending:path 键照旧）；Ctrl+A 跳过 pending 路径；Shift/框选基于渲染项自然正确、不改。
+- D4 移出/提交后清空/忽略跳过零改动，过滤随 pendingPaths 自动解除或保持。
+- 边界：宿主半、stage/unstage、PENDING_KEY schema、21 门词典、非 ugit 分组视图、showIgnored 开关均不改；最坏后果仅客户端渲染层、可 git revert 完整回退、不触及安全权限边界；真机探针若环境不具备则如实标注。

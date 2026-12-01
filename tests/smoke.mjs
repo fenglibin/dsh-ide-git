@@ -1236,8 +1236,8 @@ test('the changes header keeps its count right after the title (v0.26.2)', () =>
     'the changes header pulls its own count back beside the title')
   const head = client.slice(client.indexOf("const head = props.hideHeader === true ? null : E('div', { className: 'dig-section-head dig-changes-head' }"),
     client.indexOf("const head = props.hideHeader === true ? null : E('div', { className: 'dig-section-head dig-changes-head' }") + 700)
-  assert.match(head, /E\('span', \{ className: 'dig-count' \}, String\(total\)\)/,
-    'and the header badge is the changes total it sits beside')
+  assert.match(head, /E\('span', \{ className: 'dig-count' \}, String\(visibleChangeCount\)\)/,
+    'and the header badge is the visible change count beside it (待提交去重后只算仍显示的)')
 })
 
 test('a rail switch writes exactly its own field, and a refused write rolls back', () => {
@@ -3048,4 +3048,60 @@ test('v0.37.9 边界与跨边界契约：错误分类 / locale 回退 / 持久�
   assert.match(client, /data\.partial === true/, 'partial is checked strictly, not truthily')
   assert.match(client, /Array\.isArray\(input\.omittedFiles\)/, 'omittedFiles is checked with Array.isArray')
   assert.match(client, /input\.upstreamTruncated === true/, 'upstreamTruncated is checked strictly')
+})
+
+test('待提交去重：加入后从变更列表隐藏、移出后回归（v0.38.0）', () => {
+  /* D1/D2 的规则已抽成纯函数，直驱执行拿真实返回值（不是正则看代码）。 */
+  const core = client.slice(client.indexOf('/* ---- pending dedup core'), client.indexOf('/* ---- end pending dedup core'))
+  assert.ok(core.length > 200, 'the pending dedup core must exist as a sliceable block')
+  const api = new Function(core + '\nreturn { pendingIsMarked, visibleFlatRowsOf, visibleChangeCountOf }')()
+  const groups = [
+    ['conflicted', [{ path: 'c.txt' }]],
+    ['staged', [{ path: 'a.txt' }]],
+    ['unstaged', [{ path: 'b.txt' }, { path: 'd.txt' }]],
+    ['untracked', [{ path: 'u.txt' }]],
+    ['ignored', [{ path: 'node_modules/' }]],
+  ]
+  /* 无 pending 时：全部显示，计数 = 四组 tracked 数（不含 ignored）= 1+1+2+1。 */
+  const none = api.visibleFlatRowsOf(groups, new Set())
+  assert.equal(none.length, 6, 'nothing marked pending: all six rows stay in the flat list')
+  assert.equal(api.visibleChangeCountOf([groups[0][1], groups[1][1], groups[2][1], groups[3][1]], new Set()), 5, 'count = conflicted+staged+unstaged+untracked, ignored excluded')
+
+  /* 加入待提交后：标记的路径从平铺列表消失，计数同步递减。 */
+  const pending = new Set(['b.txt', 'u.txt'])
+  const filtered = api.visibleFlatRowsOf(groups, pending)
+  assert.deepEqual(filtered.map((row) => row.item.path).sort(), ['a.txt', 'c.txt', 'd.txt', 'node_modules/'],
+    'b.txt and u.txt leave the flat list; the rest (including ignored) stay')
+  assert.equal(api.visibleChangeCountOf([groups[0][1], groups[1][1], groups[2][1], groups[3][1]], pending), 3,
+    'the visible count drops to 3 after b.txt and u.txt are marked pending')
+
+  /* 移出后回归：从 pending 集合删除即恢复显示。 */
+  const restored = new Set(['u.txt'])
+  assert.deepEqual(api.visibleFlatRowsOf(groups, restored).map((row) => row.item.path).sort(), ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'node_modules/'],
+    'removing a path from pending brings it back into the flat list')
+
+  /* pendingIsMarked 的 null/undefined 兜底：集合缺省时不误判。 */
+  assert.equal(api.pendingIsMarked(undefined, 'x.txt'), false, 'an undefined pending set marks nothing')
+  assert.equal(api.pendingIsMarked(null, 'x.txt'), false, 'a null pending set marks nothing')
+  assert.equal(api.pendingIsMarked(new Set(['x.txt']), 'x.txt'), true, 'a present path is marked')
+
+  /* 边界：空集合 / 全进待提交 / 特殊字符 / 重复项 / 空 groups。 */
+  assert.deepEqual(api.visibleFlatRowsOf(groups, new Set()), none, 'an empty pending set is a no-op')
+  assert.equal(api.visibleChangeCountOf([groups[0][1], groups[1][1], groups[2][1], groups[3][1]], new Set(['a.txt', 'b.txt', 'c.txt', 'd.txt', 'u.txt'])), 0,
+    'all tracked paths marked pending drops the visible count to zero')
+  assert.deepEqual(api.visibleFlatRowsOf([['unstaged', [{ path: 'dir/a b.txt' }, { path: 'x\n' }, { path: '中文文件.md' }]]], new Set(['dir/a b.txt'])).map((row) => row.item.path),
+    ['x\n', '中文文件.md'], 'paths with spaces/newline/unicode are compared by exact string, no normalization')
+  assert.deepEqual(api.visibleFlatRowsOf([], new Set(['a.txt'])), [], 'empty groups yield an empty flat list')
+  assert.equal(api.visibleChangeCountOf([], new Set(['a.txt'])), 0, 'empty tracked groups yield a zero count')
+
+  /* D2 — 头部计数改用 visibleChangeCount、空态收紧。 */
+  assert.match(client, /const visibleChangeCount = props\.ugitFlat === true/, 'a visible-change count drives the badge')
+  assert.match(client, /visibleChangeCount === 0 && ignored\.length === 0 && \(props\.ugitFlat !== true \|\| props\.pendingPaths === undefined \|\| props\.pendingPaths === null \|\| props\.pendingPaths\.size === 0\)/,
+    'the empty state yields only when both the list and the pending area are empty')
+
+  /* D3 — refresh 清理与 Ctrl+A 都跳过 pending 路径，不留幽灵选中。 */
+  assert.match(client, /if \(pendingPaths\.has\(entry\.path\) !== true\) alive\.add\('conflicted:' \+ entry\.path\)/,
+    'the refresh cleanup drops the group key of a pending path')
+  assert.match(client, /if \(pendingPaths\.has\(entry\.path\) !== true\) next\.add\('staged:' \+ entry\.path\)/,
+    'Ctrl+A skips pending paths in the staged group')
 })

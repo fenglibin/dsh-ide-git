@@ -11480,6 +11480,39 @@ window.__ModuleLoader__.load({
       return { roots: roots, rootFiles: root.files, ids: ids, countOf: countOf, sortedChildren: sortedChildren }
     }
 
+    /* ---- pending dedup core (pure: tests/smoke.mjs slices this block) ----
+       待提交去重（用户要求）：加入待提交区的文件从上方平铺列表隐藏、移出后
+       回归。两个纯函数承载这个规则，供 smoke 直驱验证真实返回值。 */
+    function pendingIsMarked(pendingPaths, filePath) {
+      return pendingPaths !== undefined && pendingPaths !== null && pendingPaths.has(filePath) === true
+    }
+    /* Flatten the change groups into rows, dropping any path already marked
+       pending. `groups` is [[key, entries], ...]; entries 是 { path } 数组。 */
+    function visibleFlatRowsOf(groups, pendingPaths) {
+      const out = []
+      for (const pair of groups) {
+        for (const item of pair[1]) {
+          if (pendingIsMarked(pendingPaths, item.path) === true) continue
+          out.push({ key: pair[0], item: item })
+        }
+      }
+      return out
+    }
+    /* Count the tracked groups' rows still visible after pending filtering
+       (conflicted/staged/unstaged/untracked —— 与头部「变更 N」口径一致，
+       不含 ignored)。 */
+    function visibleChangeCountOf(groups, pendingPaths) {
+      let count = 0
+      for (const entries of groups) {
+        for (const entry of entries) {
+          if (pendingIsMarked(pendingPaths, entry.path) === true) continue
+          count += 1
+        }
+      }
+      return count
+    }
+    /* ---- end pending dedup core ---- */
+
     /* ============================== commit graph ============================== */
 
     function buildRows(commits) {
@@ -15087,6 +15120,13 @@ window.__ModuleLoader__.load({
       const untracked = changes === null ? [] : changes.untracked
       const ignored = changes === null || changes.ignored === undefined ? [] : changes.ignored
       const total = conflicted.length + staged.length + unstaged.length + untracked.length
+      /* 待提交去重（D2）：ugit 扁平列表里已标记进待提交区的文件不显示，头部
+         「变更 N」与空态只统计仍留在列表的文件。四组（conflicted/staged/
+         unstaged/untracked）与现状 total 口径一致，不含 ignored。非 ugit 分支
+         没有待提交区，保持原 total。 */
+      const visibleChangeCount = props.ugitFlat === true
+        ? visibleChangeCountOf([conflicted, staged, unstaged, untracked], props.pendingPaths)
+        : total
       const aiRun = async () => {
         setAiAsk(false)
         setAiBusy(true)
@@ -15287,10 +15327,7 @@ window.__ModuleLoader__.load({
             prefix = rel === '' ? '' : rel.replace(/\/$/, '') + '/'
           }
           const outside = (path) => prefix !== '' && !path.startsWith(prefix)
-          const flat = []
-          for (const [key, entries] of [['conflicted', conflicted], ['staged', staged], ['unstaged', unstaged], ['untracked', untracked], ['ignored', ignored]]) {
-            for (const item of entries) flat.push({ key: key, item: item })
-          }
+          const flat = visibleFlatRowsOf([['conflicted', conflicted], ['staged', staged], ['unstaged', unstaged], ['untracked', untracked], ['ignored', ignored]], props.pendingPaths)
           flat.sort((a, b) => {
             const oa = outside(a.item.path) ? 1 : 0
             const ob = outside(b.item.path) ? 1 : 0
@@ -15461,7 +15498,7 @@ window.__ModuleLoader__.load({
         },
           E('span', { className: 'dig-chevron' + (collapsed ? '' : ' dig-chevron-open') }, E(Icon, { name: 'chevron', size: 12 })),
           E('span', null, t('changes.title')),
-          E('span', { className: 'dig-count' }, String(total))),
+          E('span', { className: 'dig-count' }, String(visibleChangeCount))),
         E('span', { className: 'dig-topbar-spacer' }),
         /* The four header toggles (group-by / expand / fold / ignored) moved
            INTO the ⋯ menu (v0.16.1, user request): one consistent entry point
@@ -15508,7 +15545,10 @@ window.__ModuleLoader__.load({
                  arrives there is nothing to describe — that is a load, not a
                  clean tree (a cold index over a huge repository can take a
                  while, and 'no pending changes' read as a hang). */
-              total === 0 && ignored.length === 0 ? E('div', { className: 'dig-empty', key: 'empty' }, summary === null ? t('status.loading') : t('changes.empty')) : null,
+              /* 待提交去重（D2）：只有平铺列表和待提交区都为空才显示空态；
+                 全部文件进待提交后列表虽空，但底部「待提交 N」仍可见，不弹空态。 */
+              visibleChangeCount === 0 && ignored.length === 0 && (props.ugitFlat !== true || props.pendingPaths === undefined || props.pendingPaths === null || props.pendingPaths.size === 0)
+                ? E('div', { className: 'dig-empty', key: 'empty' }, summary === null ? t('status.loading') : t('changes.empty')) : null,
               /* Windowed slice: spacers above/below stand in for the unmounted
                  rows (fixed heights, see ITEM_HEIGHTS). */
               winFirst > 0 ? E('div', { key: 'pad-top', style: { height: String(changeOffsets[winFirst]) + 'px' } }) : null,
@@ -18042,10 +18082,13 @@ window.__ModuleLoader__.load({
           const changes = summary === null ? null : summary.changes
           if (changes === null) return previous
           const alive = new Set()
-          for (const entry of changes.conflicted) alive.add('conflicted:' + entry.path)
-          for (const entry of changes.staged) alive.add('staged:' + entry.path)
-          for (const entry of changes.unstaged) alive.add('unstaged:' + entry.path)
-          for (const entry of changes.untracked) alive.add('untracked:' + entry.path)
+          /* 待提交去重（D3）：已标记进待提交区的文件其 group:path 行已从列表
+             隐藏，refresh 后不得再作为选中键保留；待提交行的 pending:path 键
+             照旧保留。 */
+          for (const entry of changes.conflicted) { if (pendingPaths.has(entry.path) !== true) alive.add('conflicted:' + entry.path) }
+          for (const entry of changes.staged) { if (pendingPaths.has(entry.path) !== true) alive.add('staged:' + entry.path) }
+          for (const entry of changes.unstaged) { if (pendingPaths.has(entry.path) !== true) alive.add('unstaged:' + entry.path) }
+          for (const entry of changes.untracked) { if (pendingPaths.has(entry.path) !== true) alive.add('untracked:' + entry.path) }
           /* v0.37.9: 待提交行的选中在 refresh 后仍要保留（只要该路径还在
              pendingPaths 集合里）。否则刚多选的待提交行会被当成失效键清掉。 */
           for (const path of pendingPaths) alive.add('pending:' + path)
@@ -18092,10 +18135,11 @@ window.__ModuleLoader__.load({
           if (changes === null) return
           event.preventDefault()
           const next = new Set()
-          for (const entry of changes.conflicted) next.add('conflicted:' + entry.path)
-          for (const entry of changes.staged) next.add('staged:' + entry.path)
-          for (const entry of changes.unstaged) next.add('unstaged:' + entry.path)
-          for (const entry of changes.untracked) next.add('untracked:' + entry.path)
+          /* 待提交去重（D3）：Ctrl+A 只选仍显示在列表里的文件，跳过已进待提交区的路径。 */
+          for (const entry of changes.conflicted) { if (pendingPaths.has(entry.path) !== true) next.add('conflicted:' + entry.path) }
+          for (const entry of changes.staged) { if (pendingPaths.has(entry.path) !== true) next.add('staged:' + entry.path) }
+          for (const entry of changes.unstaged) { if (pendingPaths.has(entry.path) !== true) next.add('unstaged:' + entry.path) }
+          for (const entry of changes.untracked) { if (pendingPaths.has(entry.path) !== true) next.add('untracked:' + entry.path) }
           setChangeSelection(next)
           return
         }
