@@ -69,6 +69,11 @@ window.__ModuleLoader__.load({
        wider than the panel and shoved the subject column out of view. */
     const GRAPH_MAX_LANES = 7
     const LANE_COLORS = ['#4d6bfe', '#e2a03f', '#3fb950', '#d2679b', '#59b0d6', '#b083f0', '#d2694a', '#8a9aa8']
+    /* 「变更」Tab 打开时的无感轮询间隔。旧的无条件 12s 轮询会重绘列表、
+       闪统计徽标，因用户投诉被移除；本常量只驱动 quiet 轮询：指纹不变时零
+       state 写入，变化时才原子替换一次。新名字也让「旧常量已死」的
+       smoke 断言继续成立。 */
+    const CHANGES_POLL_MS = 12000
     /* The load trace stays invisible through a normal local round-trip and
        only materialises once a phase has outlived this budget. It then polls
        the host's active-git registry once a second: a named command proves
@@ -407,7 +412,6 @@ window.__ModuleLoader__.load({
       'settings.commit.tooLong': '超过 {n} 个字符的部分不会保存',
       'changes.aiWrite': 'AI 写提交信息',
       'changes.aiBusy': '正在生成…',
-      'changes.aiQuota': '会消耗你的额度',
       'changes.aiOverwriteTitle': '覆盖当前草稿?',
       'changes.aiOverwriteText': 'AI 生成的内容会替换你已经输入的提交信息(可以撤销)。',
       'changes.aiUndo': '撤销,恢复我的草稿',
@@ -874,7 +878,6 @@ window.__ModuleLoader__.load({
       'settings.commit.tooLong': 'Only the first {n} characters are saved',
       'changes.aiWrite': 'Write with AI',
       'changes.aiBusy': 'Writing…',
-      'changes.aiQuota': 'Uses your own quota',
       'changes.aiOverwriteTitle': 'Replace the current draft?',
       'changes.aiOverwriteText': 'The AI text will replace the commit message you typed (you can undo it).',
       'changes.aiUndo': 'Undo, bring my draft back',
@@ -1349,7 +1352,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': '超過 {n} 個字嘅部分唔會儲存',
         'changes.aiWrite': 'AI 寫提交訊息',
         'changes.aiBusy': '生成緊…',
-        'changes.aiQuota': '會消耗你嘅額度',
         'changes.aiOverwriteTitle': '覆蓋當前草稿?',
         'changes.aiOverwriteText': 'AI 生成嘅內容會換走你打咗嘅提交訊息(可以撤銷)。',
         'changes.aiUndo': '撤銷,還原我嘅草稿',
@@ -1816,7 +1818,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': '超過 {n} 個字元的部分不會儲存',
         'changes.aiWrite': 'AI 寫提交訊息',
         'changes.aiBusy': '正在生成…',
-        'changes.aiQuota': '會消耗你的額度',
         'changes.aiOverwriteTitle': '覆蓋目前的草稿?',
         'changes.aiOverwriteText': 'AI 生成的內容會取代你已輸入的提交訊息(可以復原)。',
         'changes.aiUndo': '復原,還原我的草稿',
@@ -2283,7 +2284,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': '超過 {n} 個字元的部分不會儲存',
         'changes.aiWrite': 'AI 寫提交訊息',
         'changes.aiBusy': '正在生成…',
-        'changes.aiQuota': '會消耗你的額度',
         'changes.aiOverwriteTitle': '覆蓋目前的草稿?',
         'changes.aiOverwriteText': 'AI 生成的內容會取代你已輸入的提交訊息(可以復原)。',
         'changes.aiUndo': '復原,還原我的草稿',
@@ -2750,7 +2750,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': '{n} 文字を超える部分は保存されません',
         'changes.aiWrite': 'AI で書く',
         'changes.aiBusy': '生成中…',
-        'changes.aiQuota': 'あなたの利用枠を消費します',
         'changes.aiOverwriteTitle': '現在の下書きを置き換えますか?',
         'changes.aiOverwriteText': 'AI の文章が入力済みのコミットメッセージを置き換えます(元に戻せます)。',
         'changes.aiUndo': '元に戻す',
@@ -3217,7 +3216,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': '{n}자를 넘는 부분은 저장되지 않습니다',
         'changes.aiWrite': 'AI로 작성',
         'changes.aiBusy': '생성 중…',
-        'changes.aiQuota': '사용자의 할당량을 소모합니다',
         'changes.aiOverwriteTitle': '현재 초안을 바꿀까요?',
         'changes.aiOverwriteText': 'AI 텍스트가 입력한 커밋 메시지를 대체합니다(되돌릴 수 있습니다).',
         'changes.aiUndo': '되돌리기',
@@ -3684,7 +3682,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Nur die ersten {n} Zeichen werden gespeichert',
         'changes.aiWrite': 'Mit KI schreiben',
         'changes.aiBusy': 'Wird geschrieben…',
-        'changes.aiQuota': 'Verbraucht dein eigenes Kontingent',
         'changes.aiOverwriteTitle': 'Aktuellen Entwurf ersetzen?',
         'changes.aiOverwriteText': 'Der KI-Text ersetzt deine eingegebene Commit-Nachricht (rückgängig möglich).',
         'changes.aiUndo': 'Rückgängig',
@@ -4151,7 +4148,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Seuls les {n} premiers caractères sont enregistrés',
         'changes.aiWrite': 'Écrire avec l’IA',
         'changes.aiBusy': 'Rédaction…',
-        'changes.aiQuota': 'Consomme votre propre quota',
         'changes.aiOverwriteTitle': 'Remplacer le brouillon actuel ?',
         'changes.aiOverwriteText': 'Le texte de l’IA remplacera le message saisi (annulable).',
         'changes.aiUndo': 'Annuler, reprendre mon brouillon',
@@ -4618,7 +4614,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Сохраняются только первые {n} символов',
         'changes.aiWrite': 'Написать с ИИ',
         'changes.aiBusy': 'Генерация…',
-        'changes.aiQuota': 'Расходует вашу квоту',
         'changes.aiOverwriteTitle': 'Заменить текущий черновик?',
         'changes.aiOverwriteText': 'Текст ИИ заменит введённое сообщение коммита (можно отменить).',
         'changes.aiUndo': 'Отменить',
@@ -5085,7 +5080,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Só os primeiros {n} caracteres são salvos',
         'changes.aiWrite': 'Escrever com IA',
         'changes.aiBusy': 'Gerando…',
-        'changes.aiQuota': 'Consome a sua cota',
         'changes.aiOverwriteTitle': 'Substituir o rascunho atual?',
         'changes.aiOverwriteText': 'O texto da IA substituirá a mensagem que você digitou (dá para desfazer).',
         'changes.aiUndo': 'Desfazer',
@@ -5552,7 +5546,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Solo i primi {n} caratteri vengono salvati',
         'changes.aiWrite': 'Scrivi con l’IA',
         'changes.aiBusy': 'Generazione…',
-        'changes.aiQuota': 'Consuma la tua quota',
         'changes.aiOverwriteTitle': 'Sostituire la bozza attuale?',
         'changes.aiOverwriteText': 'Il testo dell’IA sostituirà il messaggio digitato (puoi annullare).',
         'changes.aiUndo': 'Annulla',
@@ -6019,7 +6012,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Alleen de eerste {n} tekens worden opgeslagen',
         'changes.aiWrite': 'Met AI schrijven',
         'changes.aiBusy': 'Bezig…',
-        'changes.aiQuota': 'Verbruikt je eigen quota',
         'changes.aiOverwriteTitle': 'Huidig concept vervangen?',
         'changes.aiOverwriteText': 'De AI-tekst vervangt je getypte commitbericht (ongedaan te maken).',
         'changes.aiUndo': 'Ongedaan maken',
@@ -6486,7 +6478,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Zapisywane jest tylko pierwszych {n} znaków',
         'changes.aiWrite': 'Napisz z AI',
         'changes.aiBusy': 'Generowanie…',
-        'changes.aiQuota': 'Zużywa twój limit',
         'changes.aiOverwriteTitle': 'Zastąpić bieżący szkic?',
         'changes.aiOverwriteText': 'Tekst AI zastąpi wpisaną wiadomość commita (można cofnąć).',
         'changes.aiUndo': 'Cofnij',
@@ -6953,7 +6944,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Endast de första {n} tecknen sparas',
         'changes.aiWrite': 'Skriv med AI',
         'changes.aiBusy': 'Skriver…',
-        'changes.aiQuota': 'Använder din egen kvot',
         'changes.aiOverwriteTitle': 'Ersätt nuvarande utkast?',
         'changes.aiOverwriteText': 'AI-texten ersätter commitmeddelandet du skrev (går att ångra).',
         'changes.aiUndo': 'Ångra',
@@ -7420,7 +7410,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Yalnızca ilk {n} karakter kaydedilir',
         'changes.aiWrite': 'AI ile yaz',
         'changes.aiBusy': 'Yazılıyor…',
-        'changes.aiQuota': 'Kendi kotanızı harcar',
         'changes.aiOverwriteTitle': 'Geçerli taslağın yerine geçilsin mi?',
         'changes.aiOverwriteText': 'AI metni yazdığınız commit mesajının yerine geçer (geri alınabilir).',
         'changes.aiUndo': 'Geri al',
@@ -7887,7 +7876,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Hanya {n} karakter pertama yang disimpan',
         'changes.aiWrite': 'Tulis dengan AI',
         'changes.aiBusy': 'Menulis…',
-        'changes.aiQuota': 'Memakai kuota Anda',
         'changes.aiOverwriteTitle': 'Ganti draf saat ini?',
         'changes.aiOverwriteText': 'Teks AI akan menggantikan pesan commit yang Anda tulis (bisa dibatalkan).',
         'changes.aiUndo': 'Batalkan',
@@ -8354,7 +8342,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'Chỉ {n} ký tự đầu được lưu',
         'changes.aiWrite': 'Viết bằng AI',
         'changes.aiBusy': 'Đang viết…',
-        'changes.aiQuota': 'Dùng hạn mức của bạn',
         'changes.aiOverwriteTitle': 'Thay bản nháp hiện tại?',
         'changes.aiOverwriteText': 'Nội dung AI sẽ thay thế thông điệp commit bạn đã nhập (có thể hoàn tác).',
         'changes.aiUndo': 'Hoàn tác',
@@ -8821,7 +8808,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'يُحفظ أول {n} حرفًا فقط',
         'changes.aiWrite': 'اكتب بالذكاء الاصطناعي',
         'changes.aiBusy': 'جارٍ الكتابة…',
-        'changes.aiQuota': 'يستهلك حصتك',
         'changes.aiOverwriteTitle': 'استبدال المسودة الحالية؟',
         'changes.aiOverwriteText': 'سيستبدل نص الذكاء الاصطناعي رسالة الإيداع التي كتبتها (يمكن التراجع).',
         'changes.aiUndo': 'تراجع',
@@ -9288,7 +9274,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'केवल पहले {n} अक्षर सहेजे जाते हैं',
         'changes.aiWrite': 'AI से लिखें',
         'changes.aiBusy': 'लिखा जा रहा है…',
-        'changes.aiQuota': 'आपका कोटा खर्च होता है',
         'changes.aiOverwriteTitle': 'मौजूदा ड्राफ़्ट बदलें?',
         'changes.aiOverwriteText': 'AI पाठ आपके लिखे कमिट संदेश की जगह लेगा (पूर्ववत कर सकते हैं)।',
         'changes.aiUndo': 'पूर्ववत करें',
@@ -9755,7 +9740,6 @@ window.__ModuleLoader__.load({
         'settings.commit.tooLong': 'บันทึกเพียง {n} ตัวอักษรแรก',
         'changes.aiWrite': 'เขียนด้วย AI',
         'changes.aiBusy': 'กำลังเขียน…',
-        'changes.aiQuota': 'ใช้โควตาของคุณ',
         'changes.aiOverwriteTitle': 'แทนที่ฉบับร่างปัจจุบันหรือไม่',
         'changes.aiOverwriteText': 'ข้อความจาก AI จะแทนที่ข้อความคอมมิตที่คุณพิมพ์ (เลิกทำได้)',
         'changes.aiUndo': 'เลิกทำ',
@@ -11176,6 +11160,42 @@ window.__ModuleLoader__.load({
     function writePendingMap(map) {
       try { localStorage.setItem(PENDING_KEY, JSON.stringify(map)) } catch (error) { void error }
     }
+     /* ---- commit draft core (pure: tests/smoke.mjs slices this block) ----
+        提交信息草稿按「当前工作区」(会话 cwd) 自动保存：切到其它 Tab 会让
+        ChangesPanel 卸载,重新挂载时从这里恢复,输入框不会再变空。与
+        PENDING_KEY 同款「存储不可信」纪律:脏数据一律降级,写失败静默跳过。 */
+     const COMMIT_DRAFT_KEY = 'dsh-ide-git.commitDraft.v1'
+     const COMMIT_DRAFT_MAX = 20000
+     function readCommitDraftMap() {
+       try {
+         const raw = localStorage.getItem(COMMIT_DRAFT_KEY)
+         const parsed = raw === null ? null : JSON.parse(raw)
+         if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+         const out = {}
+         for (const key of Object.keys(parsed)) {
+           if (typeof parsed[key] !== 'string' || key === '' || key.length > 2000) continue
+           out[key] = parsed[key].slice(0, COMMIT_DRAFT_MAX)
+         }
+         return out
+       } catch (error) { void error; return {} }
+     }
+     function writeCommitDraftMap(map) {
+       try { localStorage.setItem(COMMIT_DRAFT_KEY, JSON.stringify(map)) } catch (error) { void error }
+     }
+     function commitDraftOf(cwd) {
+       if (typeof cwd !== 'string' || cwd === '') return ''
+       const value = readCommitDraftMap()[cwd]
+       return typeof value === 'string' ? value : ''
+     }
+     function saveCommitDraft(cwd, text) {
+       if (typeof cwd !== 'string' || cwd === '' || typeof text !== 'string') return
+       const map = readCommitDraftMap()
+       if (text === '') delete map[cwd]
+       else map[cwd] = text.slice(0, COMMIT_DRAFT_MAX)
+       writeCommitDraftMap(map)
+     }
+     function clearCommitDraft(cwd) { saveCommitDraft(cwd, '') }
+     /* ---- end commit draft core ---- */
     /* Column zones. `id` is the stable key persisted in LAYOUT_KEY; `pane` maps
        a zone onto the existing draggable pane key (PANES_KEY), and `null` means
        the zone is sized by flex or by extraRatios instead. `visible` is the
@@ -11425,6 +11445,46 @@ window.__ModuleLoader__.load({
       return index < 0 ? '' : filePath.slice(0, index)
     }
 
+     /* ---- project path core (pure: tests/smoke.mjs slices this block) ----
+         一个 git 仓库下可能并排多个工程，各自落在不同的子目录里；行内路径段
+         应该相对「当前工程」而不是 git 仓库顶层来算。工程根 = 会话 cwd 相对
+         仓库顶层 repoRoot 的差值，与 changeItems 里「cwd 之外的文件沉底」同源。
+         本块必须自足（不调用块外的 dirName），才能被 smoke 切片直驱；紧随其后的
+         pending dedup core 会用到本块的 projectVisibleOf，smoke 直驱该块时需
+         把两个 core 拼在一起（见 tests/smoke.mjs 的 coreBetween 惯例）。 */
+     function projectPrefixOf(cwd, repoRoot) {
+       const root = typeof repoRoot === 'string' ? repoRoot.replace(/\/$/, '') : ''
+       if (root === '' || typeof cwd !== 'string') return ''
+       /* 分隔符边界守卫：/x/ab 不算 /x/a 的子目录，避免误裁一整段前缀。 */
+       if (cwd !== root && cwd.startsWith(root) !== true) return ''
+       if (cwd !== root && cwd.slice(root.length).charAt(0) !== '/') return ''
+       const rel = cwd.slice(root.length).replace(/^\//, '').replace(/\/$/, '')
+       return rel === '' ? '' : rel + '/'
+     }
+
+     /* 展示用目录段：裁掉工程前缀。cwd 即仓库根（prefix 为空）时退回 git
+        相对目录段；工程根文件返回空串；工程外路径保持原样不误裁。 */
+     function projectDirOf(path, prefix) {
+       if (typeof path !== 'string') return ''
+       if (path.slice(-1) === '/') return ''
+       const at = path.lastIndexOf('/')
+       const dir = at < 0 ? '' : path.slice(0, at)
+       const head = typeof prefix === 'string' ? prefix : ''
+       if (head === '' || dir === '') return dir
+       const bare = head.slice(0, -1)
+       if (dir === bare) return ''
+       return dir.startsWith(head) ? dir.slice(head.length) : dir
+     }
+
+     /* 变更列表只展示当前工作区（工程）目录内的文件；prefix 为空时退回
+        现状、不过滤任何文件。待提交区不走这里 —— 它是用户主动标记的
+        PENDING_KEY 集合，提交时按这些路径做 pathspec commit。 */
+     function projectVisibleOf(path, prefix) {
+       if (typeof prefix !== 'string' || prefix === '') return true
+       return typeof path === 'string' && path.startsWith(prefix)
+     }
+     /* ---- end project path core ---- */
+
     /* A REAL directory tree for the "by directory" grouping (v0.18.6): files
        are inserted by path segments, then a folder that has no direct files
        and exactly one child is COMPRESSED into that child ("a/b/c" as one
@@ -11487,12 +11547,14 @@ window.__ModuleLoader__.load({
       return pendingPaths !== undefined && pendingPaths !== null && pendingPaths.has(filePath) === true
     }
     /* Flatten the change groups into rows, dropping any path already marked
-       pending. `groups` is [[key, entries], ...]; entries 是 { path } 数组。 */
-    function visibleFlatRowsOf(groups, pendingPaths) {
+       pending and (when a project prefix is given) any file outside the current
+       workspace. `groups` is [[key, entries], ...]; entries 是 { path } 数组。 */
+    function visibleFlatRowsOf(groups, pendingPaths, prefix) {
       const out = []
       for (const pair of groups) {
         for (const item of pair[1]) {
           if (pendingIsMarked(pendingPaths, item.path) === true) continue
+          if (projectVisibleOf(item.path, prefix) !== true) continue
           out.push({ key: pair[0], item: item })
         }
       }
@@ -11500,16 +11562,131 @@ window.__ModuleLoader__.load({
     }
     /* Count the tracked groups' rows still visible after pending filtering
        (conflicted/staged/unstaged/untracked —— 与头部「变更 N」口径一致，
-       不含 ignored)。 */
-    function visibleChangeCountOf(groups, pendingPaths) {
+        不含 ignored)。与 visibleFlatRowsOf 用同一条工程过滤规则。 */
+    function visibleChangeCountOf(groups, pendingPaths, prefix) {
       let count = 0
       for (const entries of groups) {
         for (const entry of entries) {
           if (pendingIsMarked(pendingPaths, entry.path) === true) continue
+          if (projectVisibleOf(entry.path, prefix) !== true) continue
           count += 1
         }
       }
       return count
+    }
+    /* 待提交区行（用户要求）：与 visibleFlatRowsOf 互补 —— 它输出「留在变更
+       列表的」，本函数输出「移到待提交区的」。条目取自同一份五组真实
+       summary.changes，所以待提交行能复用 ChangeRow 的文件类型图标、状态字母
+       与 ± 统计，效果与变更行完全一样，只是移了一个区域。顺序跟随
+       pendingPaths 这个 Set 的迭代顺序（= PENDING_KEY 的写回顺序）。
+       summary 里找不到的路径（被忽略、提交后状态已变、历史手填）用最小
+       { path } 兜底，不丢用户标记、不改集合内容。 */
+    function pendingRowsOf(groups, pendingPaths) {
+      if (pendingPaths === undefined || pendingPaths === null) return []
+      const byPath = new Map()
+      for (const pair of groups) {
+        for (const item of pair[1]) {
+          if (byPath.has(item.path) !== true) byPath.set(item.path, item)
+        }
+      }
+      const out = []
+      for (const path of pendingPaths) {
+        const item = byPath.get(path)
+        out.push({ key: 'pending', item: item === undefined ? { path: path } : item })
+      }
+      return out
+    }
+    /* 「待提交」区（ugit 扁平列表底部）复用 ChangeRow 后以 group:'pending'
+       渲染，单击时 onDiff 会把这个区域标签当成 git 状态组，得到
+       staged:false,untracked:false —— 宿主 diff() 于是走普通 git diff，
+       新建文件没有工作树差异、patch 恒为空。真实 summary.changes 才是
+       不受区域影响的权威状态源：按组顺序找路径，还原 seed 的两个布尔。
+       坏输入/找不到路径一律退化为改前的 two-false，绝不抛错（面板内
+       抛错会被 better-sidebar 的错误边界吞掉整块）。 */
+    function diffSeedOf(changes, path) {
+      const out = { path: path, staged: false, untracked: false }
+      if (changes === null || changes === undefined || typeof changes !== 'object' || typeof path !== 'string') return out
+      const groups = ['conflicted', 'staged', 'unstaged', 'untracked']
+      for (const group of groups) {
+        const entries = changes[group]
+        if (Array.isArray(entries) !== true) continue
+        for (const entry of entries) {
+          if (entry === null || typeof entry !== 'object' || entry.path !== path) continue
+          out.staged = group === 'staged'
+          out.untracked = group === 'untracked'
+          return out
+        }
+      }
+      return out
+    }
+    /* ⋯ 菜单「添加 N 个文件至『待提交』」的 N 与实际动作用同一份路径数组：
+       四组按序、按路径去重、跳过已标记 pending 的条目。与 visibleFlatRowsOf
+       同为 [[key, entries], ...] 形状，供 tests/smoke.mjs 直驱验证。 */
+    function pendingAddPathsOf(groups, pendingPaths) {
+      const out = []
+      const seen = new Set()
+      for (const pair of groups) {
+        if (Array.isArray(pair) !== true || Array.isArray(pair[1]) !== true) continue
+        for (const item of pair[1]) {
+          if (item === null || typeof item !== 'object' || typeof item.path !== 'string') continue
+          if (pendingIsMarked(pendingPaths, item.path) === true || seen.has(item.path) === true) continue
+          seen.add(item.path)
+          out.push(item.path)
+        }
+      }
+      return out
+    }
+    /* 轮询的「仓库状态真的变了吗」判据。把一份完整 summary 压成稳定字符串：
+       字段顺序固定、五组条目按 group|path 字典序排，故 git 输出顺序抖动不会
+       造成假变化。机制字段 statsDeferred / ignoredTruncated / worktrees 一律
+       排除 —— applyStats 未变形为时返回的 data 仍带 statsDeferred:true，纳入
+       会让每次 quiet 轮询都判成变化（正是用户投诉的旧闪烁）。坏输入返回 ''。 */
+    function summaryFingerprintOf(data) {
+      if (data === null || typeof data !== 'object' || data.changes === null || typeof data.changes !== 'object') return ''
+      const scalar = (value) => value === null || value === undefined ? '' : String(value)
+      const parts = [
+        scalar(data.repoRoot), scalar(data.cwd), scalar(data.head), scalar(data.branch),
+        scalar(data.detached), scalar(data.upstream), scalar(data.ahead), scalar(data.behind),
+        scalar(data.origin), scalar(data.operation), scalar(data.stashCount),
+      ]
+      const rows = []
+      for (const group of ['conflicted', 'staged', 'unstaged', 'untracked', 'ignored']) {
+        const entries = data.changes[group]
+        if (Array.isArray(entries) !== true) continue
+        for (const item of entries) {
+          if (item === null || typeof item !== 'object' || typeof item.path !== 'string') continue
+          const fields = [
+            scalar(item.index), scalar(item.worktree), scalar(item.additions),
+            scalar(item.deletions), scalar(item.binary),
+          ]
+          rows.push(group + '|' + item.path + '|' + fields.join('|'))
+        }
+      }
+      rows.sort()
+      return parts.join('|') + '#' + rows.join('\n')
+    }
+    /* 待提交区里已不存在的路径（外部提交/丢弃/忽略状态变化后）。与
+       pendingRowsOf 的最小 { path } 兜底互补：兜底行只在标记仍在集合里时
+       出现，所以这里要把这些标记真正从 PENDING_KEY 里清掉。ignored 组纳入
+       查找范围，避免误清「被忽略但用户仍显式标记」的路径。 */
+    function pendingStaleOf(groups, pendingPaths) {
+      if (pendingPaths === undefined || pendingPaths === null) return []
+      const alive = new Set()
+      for (const pair of groups) {
+        if (Array.isArray(pair) !== true || Array.isArray(pair[1]) !== true) continue
+        for (const item of pair[1]) {
+          if (item === null || typeof item !== 'object' || typeof item.path !== 'string') continue
+          alive.add(item.path)
+        }
+      }
+      const out = []
+      for (const path of pendingPaths) {
+        /* 坏 localStorage 文档可能混进非字符串标记（消费者已过滤,这里再守
+           一道）：只输出字符串,免得 removePendingMany 把 null 写回 PENDING_KEY。 */
+        if (typeof path !== 'string' || alive.has(path) === true) continue
+        out.push(path)
+      }
+      return out
     }
     /* ---- end pending dedup core ---- */
 
@@ -14952,7 +15129,13 @@ window.__ModuleLoader__.load({
       /* 两阶段加载的第一帧（statsDeferred）统计尚未回来，不渲染任何 0/0
          徽标，避免刷新时闪一片「权限」。 */
       const statsDeferred = props.statsDeferred === true
-      const raw = item.index === '?' ? '?' : (item.index + item.worktree).trim()
+      /* 待提交区的最小兜底条目（{ path }）没有 index/worktree：直接相加会
+         得到 'undefinedundefined'，对 undefined 则是 NaN 再调 .trim() 抛
+         TypeError，整块面板会被错误边界吞掉。缺字段时按「未知状态」降级，
+         与 dig-file-status-U 的既有语义一致。 */
+      const index = typeof item.index === 'string' ? item.index : ''
+      const worktree = typeof item.worktree === 'string' ? item.worktree : ''
+      const raw = index === '?' ? '?' : (index + worktree).trim()
       // Ignored rows are informational: their status letter is their own, and the
       // stage/discard buttons below would silently do nothing (git needs -f).
       const readOnly = props.group === 'ignored'
@@ -14961,7 +15144,10 @@ window.__ModuleLoader__.load({
          folder head indents one 12px step past the base 26px. */
       const depth = typeof props.depth === 'number' ? props.depth : -1
       return E('div', {
-        className: 'dig-row dig-row-file' + (props.selected === true ? ' dig-row-selected' : '') + (depth >= 0 ? ' dig-row-nested' : ''),
+        className: 'dig-row dig-row-file'
+          + (typeof props.rowClass === 'string' && props.rowClass !== '' ? ' ' + props.rowClass : '')
+          + (props.selected === true ? ' dig-row-selected' : '')
+          + (depth >= 0 ? ' dig-row-nested' : ''),
         style: depth >= 0 ? { paddingLeft: (26 + depth * 12) + 'px' } : undefined,
         title: item.origPath === undefined ? item.path : item.origPath + ' → ' + item.path,
         /* The click is handled ONE level up (ChangesPanel): plain click only
@@ -14979,9 +15165,9 @@ window.__ModuleLoader__.load({
         // In dir-grouped mode the folder head already names the directory —
         // repeating the full path at the end of every nested row is what made
         // the tree read as a flat list (v0.18.5). Flat modes keep it.
-        // ugit 扁平模式 (hideDir) 整段去掉目录：行 title 已含全路径，悬停
-        // 可读，省出的宽度全部让给文件名（用户要求）。
-        (props.hideDir === true || depth >= 0) ? null : E('span', { className: 'dig-row-sub dig-row-dir' }, item.path.slice(-1) === '/' ? '' : dirName(item.path)),
+        /* 目录段恢复展示（用户要求）：放在文件名与 ± 统计之间，用 tertiary
+           色阶与 11px 字号区分；可收缩但不挤掉统计，见 .dig-row-sub CSS。 */
+        depth >= 0 ? null : E('span', { className: 'dig-row-sub dig-row-dir' }, projectDirOf(item.path, props.projectPrefix)),
         /* 纯权限(mode)变更的文件 numstat 报 0/0 —— 此前什么都不显示，用户
            把它误读成「行数丢了」。有 ± 显示 ±；确有变更但 ± 全 0 时显示
            中性「权限」徽标（21 门键 changes.modeOnly）。
@@ -14993,19 +15179,44 @@ window.__ModuleLoader__.load({
         statsDeferred !== true && item.additions === 0 && item.deletions === 0 && item.binary !== true && (props.group === 'staged' || props.group === 'unstaged')
           ? E('span', { className: 'dig-stat-mode' }, t('changes.modeOnly'))
           : null,
-        readOnly ? null : (props.group === 'staged'
-          ? E('button', { type: 'button', className: 'dig-mini', title: t('action.unstage'), onClick: (event) => { event.stopPropagation(); props.onUnstage(item) } }, E(Icon, { name: 'minus', size: 12 }))
-          : E('button', { type: 'button', className: 'dig-mini', title: t('action.stage'), onClick: (event) => { event.stopPropagation(); props.onStage(item) } }, E(Icon, { name: 'plus', size: 12 }))),
-        readOnly ? null : E('button', { type: 'button', className: 'dig-mini', title: t('action.discard'), onClick: (event) => { event.stopPropagation(); props.onDiscard(item, props.group) } }, E(Icon, { name: 'undo', size: 12 })))
-    }, (prev, next) => prev.item === next.item && prev.group === next.group && prev.t === next.t && prev.selected === next.selected && prev.depth === next.depth && prev.hideDir === next.hideDir && prev.statsDeferred === next.statsDeferred)
+        /* 待提交行（用户要求）：行内信息与变更行完全一样，行尾只给一个
+            「移出」按钮 —— stage/discard 对「待提交」标签没有意义，也不能
+            给破坏性动作开一条绕过 confirm:true 的新入口（不变量 4）。 */
+        props.pendingActions === true
+          ? E('button', {
+            type: 'button', className: 'dig-mini', title: t('menu.pendRemove'),
+            onClick: (event) => { event.stopPropagation(); if (typeof props.onPendingRemove === 'function') props.onPendingRemove(item.path) },
+          }, E(Icon, { name: 'minus', size: 12 }))
+          : (readOnly ? null : (props.group === 'staged'
+            ? E('button', { type: 'button', className: 'dig-mini', title: t('action.unstage'), onClick: (event) => { event.stopPropagation(); props.onUnstage(item) } }, E(Icon, { name: 'minus', size: 12 }))
+            : E('button', { type: 'button', className: 'dig-mini', title: t('action.stage'), onClick: (event) => { event.stopPropagation(); props.onStage(item) } }, E(Icon, { name: 'plus', size: 12 })))),
+        props.pendingActions === true ? null
+          : (readOnly ? null : E('button', { type: 'button', className: 'dig-mini', title: t('action.discard'), onClick: (event) => { event.stopPropagation(); props.onDiscard(item, props.group) } }, E(Icon, { name: 'undo', size: 12 }))))
+     }, (prev, next) => prev.item === next.item && prev.group === next.group && prev.t === next.t && prev.selected === next.selected && prev.depth === next.depth && prev.statsDeferred === next.statsDeferred && prev.rowClass === next.rowClass && prev.pendingActions === next.pendingActions && prev.projectPrefix === next.projectPrefix)
 
     function ChangesPanel(props) {
       const t = props.t
       const summary = props.summary
+      /* 当前工程的 git 相对前缀：会话 cwd 相对仓库顶层 repoRoot 的差值。
+         必须在 entryRow / changeItems 之前声明（不变量 12：hooks 依赖数组
+         渲染期求值），供目录段展示、扁平列表过滤与头部计数共用同一口径。 */
+      const projectPrefix = useMemo(() => projectPrefixOf(props.cwd,
+        props.base !== undefined && props.base !== null && typeof props.base.repoRoot === 'string' ? props.base.repoRoot : ''),
+        [props.cwd, props.base])
       /* The panel-side model picker (issue #19) rides the official model
          directories, soft-injected into a module ref at apply time — see
          ModelRoutePicker for why a bare ctx property read cannot work. */
-      const [message, setMessage] = useState('')
+      /* 提交信息草稿按当前工作区 (props.cwd) 自动保存：切到「历史」Tab 会让
+         ChangesPanel 卸载 (UgitBody 只渲染该 Tab 的候选列)，重新挂载时从
+         localStorage 恢复，输入框不再变空。 */
+      const [message, setMessage] = useState(() => commitDraftOf(props.cwd))
+      const updateMessage = useCallback((text) => {
+        setMessage(text)
+        saveCommitDraft(props.cwd, text)
+      }, [props.cwd])
+      /* 同一面板切换工作区时恢复该工作区自己的草稿；只读不写，不会把旧草稿
+         带过去，也不会和懒初值重复写 localStorage。 */
+      useEffect(() => { setMessage(commitDraftOf(props.cwd)) }, [props.cwd])
       const [amend, setAmend] = useState(false)
       const [collapsed, setCollapsed] = useState(() => {
         const stored = readTreeState()
@@ -15125,7 +15336,7 @@ window.__ModuleLoader__.load({
          unstaged/untracked）与现状 total 口径一致，不含 ignored。非 ugit 分支
          没有待提交区，保持原 total。 */
       const visibleChangeCount = props.ugitFlat === true
-        ? visibleChangeCountOf([conflicted, staged, unstaged, untracked], props.pendingPaths)
+        ? visibleChangeCountOf([conflicted, staged, unstaged, untracked], props.pendingPaths, projectPrefix)
         : total
       const aiRun = async () => {
         setAiAsk(false)
@@ -15147,13 +15358,10 @@ window.__ModuleLoader__.load({
               model: settings.model,
               reasoningEffort: settings.reasoning,
               prompt: settings.prompt,
-              /* 界面语言跟随（v0.37.9）：activeLocaleOf 实时读 DSH 语言偏好，
-                 宿主据此在 system 指令里要求对应语言，中文界面写中文。 */
-              locale: activeLocaleOf(props.ctx),
             },
           ))
           setAiUndo(message === '' ? null : message)
-          setMessage(typeof data.message === 'string' ? data.message : '')
+          updateMessage(typeof data.message === 'string' ? data.message : '')
           /* 三态提示（v0.37.9）：半截输出 > 省略文件 > 上游 diff 截断 > 笼统
              的「部分变更未发送」。每种都如实说模型没看到什么，而不是混成一句。 */
           const input = data.input === undefined ? {} : data.input
@@ -15199,15 +15407,20 @@ window.__ModuleLoader__.load({
         if (data === undefined) return false
         /* Only clear what this submit owned: a failed commit keeps the draft,
            and text typed while the request was in flight is never clobbered. */
-        setMessage((current) => (current === draft ? '' : current))
+        /* 成功提交后清空输入框，并同步清掉该工作区的持久化草稿；保留
+           current === draft 守卫，绝不覆盖请求期间新输入。失败时草稿保留。 */
+        setMessage((current) => {
+          const next = current === draft ? '' : current
+          saveCommitDraft(props.cwd, next)
+          return next
+        })
         setAmend((current) => (current === amendDraft ? false : current))
         return true
       }
       const entryRow = (key, item, depth) => E(ChangeRow, {
         key: key + ':' + item.path, item: item, group: key, t: t,
         depth: typeof depth === 'number' ? depth : -1,
-        /* ugit 扁平模式隐藏目录段，把宽度让给文件名（行 title 悬停仍有全路径）。 */
-        hideDir: props.ugitFlat === true,
+        projectPrefix: projectPrefix,
         statsDeferred: props.summary !== null && props.summary !== undefined && props.summary.statsDeferred === true,
         selected: selection.has(key + ':' + item.path) === true,
         onRowClick: handleRowClick,
@@ -15316,18 +15529,11 @@ window.__ModuleLoader__.load({
            Reuse the existing ChangeRow (depth -1 shows its dir segment), just
            skip emitGroup's 分组头. All other callers keep the grouped view. */
         if (props.ugitFlat === true) {
-          /* 会话 cwd 相对仓库根的前缀：cwd 之外的文件（不属于当前工作区）
-             排到列表最下面（用户要求），其余仍按 sortKey 排。repoRoot 未知
-             或 cwd 不是其子目录时不做区分。 */
-          const root = props.base !== undefined && props.base !== null && typeof props.base.repoRoot === 'string' ? props.base.repoRoot : ''
-          const cwd = typeof props.cwd === 'string' ? props.cwd : ''
-          let prefix = ''
-          if (root !== '' && cwd.startsWith(root)) {
-            const rel = cwd.slice(root.length).replace(/^\//, '')
-            prefix = rel === '' ? '' : rel.replace(/\/$/, '') + '/'
-          }
+          /* 工程前缀与顶部 useMemo 同一口径；工程外的文件已从 flat 里过滤掉
+             （用户要求不展示其它工程的变更），沉底排序保留为兼容行为。 */
+          const prefix = projectPrefix
           const outside = (path) => prefix !== '' && !path.startsWith(prefix)
-          const flat = visibleFlatRowsOf([['conflicted', conflicted], ['staged', staged], ['unstaged', unstaged], ['untracked', untracked], ['ignored', ignored]], props.pendingPaths)
+          const flat = visibleFlatRowsOf([['conflicted', conflicted], ['staged', staged], ['unstaged', unstaged], ['untracked', untracked], ['ignored', ignored]], props.pendingPaths, prefix)
           flat.sort((a, b) => {
             const oa = outside(a.item.path) ? 1 : 0
             const ob = outside(b.item.path) ? 1 : 0
@@ -15355,26 +15561,25 @@ window.__ModuleLoader__.load({
                   onClick: () => { if (typeof props.onPendingRemoveAll === 'function') props.onPendingRemoveAll() },
                 }, t('menu.pendRemoveAll'))),
             })
-            for (const path of pending) {
+            /* 待提交行复用 ChangeRow（与 entryRow 同构）：文件类型图标、
+               状态字母、± 统计、权限徽标、title 与选中/点击/双击/右键
+               全部同源，只是行尾换成「移出」、key 仍是 pending:path。 */
+            for (const row of pendingRowsOf([['conflicted', conflicted], ['staged', staged], ['unstaged', unstaged], ['untracked', untracked], ['ignored', ignored]], pending)) {
+              const path = row.item.path
               out.push({
                 kind: 'row', key: 'pending:' + path, h: ITEM_HEIGHTS.row,
-                /* v0.37.9: 待提交行接入同一套 changeSelection —— 单击走
-                   handleRowClick（把 group 传 'pending'，拼出 pending:path 键），
-                   与 Shift/Ctrl/框选/高亮共用一条选择源。双击仍开 diff。 */
-                node: E('div', {
-                  className: 'dig-row dig-row-file dig-row-pending' + (selection.has('pending:' + path) === true ? ' dig-row-selected' : ''),
-                  title: path,
-                  onClick: (event) => handleRowClick(event, { path: path }, 'pending'),
-                  onDoubleClick: () => { if (typeof props.onDiff === 'function') props.onDiff({ path: path }, 'pending') },
-                  onContextMenu: (event) => { event.preventDefault(); if (typeof props.onChangeMenu === 'function') props.onChangeMenu(event, { path: path }, 'pending') },
-                },
-                  E('span', { className: 'dig-row-icon dig-tone-accent' }, E(Icon, { name: 'inbox', size: 12 })),
-                  E('span', { className: 'dig-row-label' }, baseName(path)),
-                  /* 目录段与普通变更行同策略去掉：行 title 悬停有全路径。 */
-                  E('button', {
-                    type: 'button', className: 'dig-mini', title: t('menu.pendRemove'),
-                    onClick: (event) => { event.stopPropagation(); if (typeof props.onPendingRemove === 'function') props.onPendingRemove(path) },
-                  }, E(Icon, { name: 'minus', size: 12 }))),
+                node: E(ChangeRow, {
+                  item: row.item, group: 'pending', t: t,
+                  depth: -1,
+                  rowClass: 'dig-row-pending', pendingActions: true,
+                  projectPrefix: projectPrefix,
+                  statsDeferred: props.summary !== null && props.summary !== undefined && props.summary.statsDeferred === true,
+                  selected: selection.has('pending:' + path) === true,
+                  onRowClick: handleRowClick,
+                  onDblClick: props.onDiff,
+                  onMenu: props.onChangeMenu,
+                  onPendingRemove: props.onPendingRemove,
+                }),
               })
             }
           }
@@ -15386,7 +15591,7 @@ window.__ModuleLoader__.load({
         emitGroup('untracked', fill(t('counts.untracked'), { n: untracked.length }), untracked)
         emitGroup('ignored', fill(t('counts.ignored'), { n: ignored.length }), ignored)
         return out
-      }, [conflicted, staged, unstaged, untracked, ignored, groupBy, foldedDirs, sortKey, t, selection, handleRowClick, props.onUnstageAll, props.onStageAll, props.onFolderMenu, props.ugitFlat, props.cwd, props.base, props.pendingPaths, props.onPendingRemove, props.onPendingRemoveAll, props.onDiff, props.onChangeMenu])
+      }, [conflicted, staged, unstaged, untracked, ignored, groupBy, foldedDirs, sortKey, t, selection, handleRowClick, props.onUnstageAll, props.onStageAll, props.onFolderMenu, props.ugitFlat, props.cwd, props.base, projectPrefix, props.pendingPaths, props.onPendingRemove, props.onPendingRemoveAll, props.onDiff, props.onChangeMenu])
       const changeOffsets = useMemo(() => {
         const sums = [0]
         for (const item of changeItems) sums.push(sums[sums.length - 1] + item.h)
@@ -15430,7 +15635,7 @@ window.__ModuleLoader__.load({
             E('input', {
               className: 'dig-input dig-input-compact', value: message, spellCheck: false,
               placeholder: t('changes.commitPlaceholder'),
-              onChange: (event) => setMessage(event.target.value),
+              onChange: (event) => updateMessage(event.target.value),
               onKeyDown: (event) => {
                 if (event.key === 'Enter') { event.preventDefault(); submit() }
               },
@@ -15438,7 +15643,6 @@ window.__ModuleLoader__.load({
             E('button', {
               type: 'button', className: 'dig-btn dig-btn-small dig-btn-ai',
               disabled: aiBusy === true || props.busy === true,
-              title: t('changes.aiQuota'),
               onClick: () => { if (message.trim() === '') void aiRun(); else setAiAsk(true) },
             }, aiBusy === true ? t('changes.aiBusy') : t('changes.aiWrite')),
             E(ModelRoutePicker, { sessionId: props.sessionId, t: t, ctx: props.ctx }),
@@ -15447,13 +15651,12 @@ window.__ModuleLoader__.load({
               disabled: message.trim() === '' || props.busy === true,
               onClick: () => { submit(false) },
             }, t('changes.commit')),
-            aiNoticeRow,
-            E('span', { className: 'dig-commit-ai-hint dig-commit-ai-hint-block' }, t('changes.aiQuota')))
+            aiNoticeRow)
         : E('div', { className: 'dig-commit-box' + (props.commitBoxDocked === true ? ' dig-commit-box-docked' : '') },
             E('textarea', {
               className: 'dig-textarea', value: message, spellCheck: false,
               placeholder: t('changes.commitPlaceholder'),
-              onChange: (event) => setMessage(event.target.value),
+              onChange: (event) => updateMessage(event.target.value),
               onKeyDown: (event) => {
                 if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit() }
               },
@@ -15465,10 +15668,9 @@ window.__ModuleLoader__.load({
                 onClick: () => { if (message.trim() === '') void aiRun(); else setAiAsk(true) },
               }, aiBusy === true ? t('changes.aiBusy') : t('changes.aiWrite')),
               E(ModelRoutePicker, { sessionId: props.sessionId, t: t, ctx: props.ctx }),
-              E('span', { className: 'dig-commit-ai-hint' }, t('changes.aiQuota')),
               aiUndo === null ? null : E('button', {
                 type: 'button', className: 'dig-link',
-                onClick: () => { setMessage(aiUndo); setAiUndo(null); setAiNote(null) },
+                onClick: () => { updateMessage(aiUndo); setAiUndo(null); setAiNote(null) },
               }, t('changes.aiUndo'))),
             aiNoticeRow,
             E('div', { className: 'dig-commit-actions' },
@@ -16552,6 +16754,10 @@ window.__ModuleLoader__.load({
          记在浏览器本地 PENDING_KEY。提交时作为 pathspec 传给宿主 —— 只提交
          这批文件，index 里其它已暂存内容不动。 */
       const [pendingPaths, setPendingPaths] = useState(() => new Set())
+      /* 轮询 effect 不该因为一次标记/清理就销毁重建定时器：依赖数组不含
+         pendingPaths，改由这个渲染期同步的 ref 读取当前集合。 */
+      const pendingPathsRef = useRef(pendingPaths)
+      pendingPathsRef.current = pendingPaths
       const pendingRepoRef = useRef('')
       /* The path the inline diff is actually showing. selectedPath is the row
          the user clicked; a multi-file patch lets LineDiff switch files inside
@@ -16663,6 +16869,9 @@ window.__ModuleLoader__.load({
       const cwd = typeof scope.cwd === 'string' && scope.cwd !== '' ? scope.cwd : undefined
       const sessionId = typeof scope.sessionId === 'string' ? scope.sessionId : 'default'
       const base = useMemo(() => ({ cwd: cwd, repoRoot: repoRoot === null ? undefined : repoRoot }), [cwd, repoRoot])
+      /* 与 ChangesPanel 顶层同款的工程前缀：选中键清理与 Ctrl+A 必须只认
+         当前工程内、且实际显示在列表里的行（用户要求不展示其它工程的变更）。 */
+      const projectPrefix = useMemo(() => projectPrefixOf(cwd, repoRoot === null ? '' : repoRoot), [cwd, repoRoot])
 
       /* Layout effect ON PURPOSE: the chrome (compact/columns/stack) and the
          rail capacity derive from these numbers, and a paint-then-correct
@@ -17108,13 +17317,16 @@ window.__ModuleLoader__.load({
         })
       }
 
-      const loadSummary = useCallback(async (onPhase) => {
+      const loadSummary = useCallback(async (onPhase, opts) => {
         /* Two-phase (issue #11): the rows land first (`stats: false` skips the
            two numstat passes), then the +/- numbers merge in behind them. The
            panel is usable the moment the rows arrive; the numbers are exact
            when they arrive — nothing is approximated or dropped. `onPhase`
-           is optional: the slow-load trace uses it, the 12s poll does not. */
-        const phase = typeof onPhase === 'function' ? onPhase : null
+           is optional: the slow-load trace uses it, the quiet poll does not.
+           `opts.quiet` 让轮询只在指纹真的变化时才落地一次原子替换；正常刷新
+           (refresh() → loadSummary(phase)) 的行为一字不变。 */
+        const quiet = opts !== null && typeof opts === 'object' && opts.quiet === true
+        const phase = quiet === true ? null : (typeof onPhase === 'function' ? onPhase : null)
         let summaryDone = false
         if (phase !== null) phase('summary', 'active')
         try {
@@ -17123,7 +17335,7 @@ window.__ModuleLoader__.load({
              已有旧列表（lastStatsRef 有值）时，骨架帧完全不 setSummary ——
              列表保持原样直到 stats 回来后原子替换；仅首屏（无旧数据、本来
              就没有列表可闪）才两阶段先出行。 */
-          if (lastStatsRef.current === null && data.statsDeferred === true) {
+          if (lastStatsRef.current === null && data.statsDeferred === true && quiet !== true) {
             setSummary(data)
           }
           summaryDone = true
@@ -17134,12 +17346,19 @@ window.__ModuleLoader__.load({
             /* 骨架里没有旧统计可沿用（原子替换路径），用上一份完整 summary
                给 applyStats 当底，保证新列表带着精确数字一次性落地。 */
             const merged = applyStats(data, statsPayload)
+            /* quiet 轮询：指纹不变就完全不写 state（零 React 更新、零列表重绘）。
+               before === ''（首屏竞态/坏数据）时不跳过，否则第一次外部变化会被
+               永久丢弃。 */
+            const before = quiet === true ? summaryFingerprintOf(lastStatsRef.current) : ''
+            if (quiet === true && before !== '' && summaryFingerprintOf(merged) === before) return null
             lastStatsRef.current = merged
             setSummary(merged)
             if (phase !== null) phase('stats', 'done')
             return merged
           }
           if (phase !== null) phase('stats', 'skipped')
+          const before = quiet === true ? summaryFingerprintOf(lastStatsRef.current) : ''
+          if (quiet === true && before !== '' && summaryFingerprintOf(data) === before) return null
           lastStatsRef.current = data
           setSummary(data)
           return data
@@ -17308,12 +17527,6 @@ window.__ModuleLoader__.load({
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [repoRoot, refresh, tick])
 
-      /* 12s 自动刷新已移除（用户要求）：左侧动作条已有手动刷新按钮，自动
-         轮询每次都会重绘列表、制造统计闪烁，且用户明确不需要这个动作。
-         数据仍在 mount / 手动刷新 / 会话切换 / 任何写操作(run→refresh) 时
-         更新。外部提交或切分支后点一下刷新即可。 */
-
-
       const run = useCallback(async (method, payload) => {
         const result = await guard(() => request(method, Object.assign({}, base, payload)))
         /* A failed pull/push still changes repository state (merge conflicts,
@@ -17370,6 +17583,37 @@ window.__ModuleLoader__.load({
         setPendingPaths(new Set())
         if (pendingRepoRef.current !== '') writePendingMap(Object.assign(readPendingMap(), { [pendingRepoRef.current]: [] }))
       }, [])
+
+      /* 「变更」Tab 的无感自动刷新（用户要求）：旧 12s 轮询因无条件重绘列表、
+         闪统计徽标被移除；这里把门控放进 loadSummary 的 quiet 模式 —— 指纹
+         (summaryFingerprintOf) 不变时零 state 写入，变化时才原子替换一次，
+         并清掉待提交区里已不存在的路径。只在用户真的在看「变更」列表时跑：
+         切 Tab / 收起面板 / 仓库未解析立即 clearInterval。不走 guard（不闪
+         busy、不弹错误横幅）、不传 trace、不 fetchRemote、不重拉 branches /
+         commits；inFlight 防止慢 summary 在写队列后堆积。
+         声明必须在 removePendingMany 之后：hooks 依赖数组在渲染期求值
+         （AGENTS.md 不变量 12），引用后面才声明的 const 会 TDZ 报错并由
+         SSR 自检四座位捕获。 */
+      useEffect(() => {
+        if (props.visible !== true || layout.activeTab !== 'changes' || repoRoot === null) return undefined
+        let inFlight = false
+        const timer = setInterval(() => {
+          if (inFlight === true) return
+          inFlight = true
+          void (async () => {
+            try {
+              const data = await loadSummary(null, { quiet: true })
+              if (data === null || data === undefined) return
+              const changes = data.changes === null || typeof data.changes !== 'object' ? {} : data.changes
+              const groups = [['conflicted', changes.conflicted], ['staged', changes.staged],
+                ['unstaged', changes.unstaged], ['untracked', changes.untracked], ['ignored', changes.ignored]]
+              const stale = pendingStaleOf(groups, pendingPathsRef.current)
+              if (stale.length > 0) removePendingMany(stale)
+            } catch (error) { void error } finally { inFlight = false }
+          })()
+        }, CHANGES_POLL_MS)
+        return () => clearInterval(timer)
+      }, [props.visible, layout.activeTab, repoRoot, loadSummary, removePendingMany])
 
       /* Issue #25: one merge verb, four intents. --no-commit alone is refused by
          git when the merge could fast-forward, so that mode always carries
@@ -17590,21 +17834,27 @@ window.__ModuleLoader__.load({
       /* The one diff verb every surface calls (row click, row menu, detail
          file menu, working-diff shortcut): external first, inline fallback. */
       const showDiff = useCallback((seed) => {
-        if (previewDiff(seed) === true) return
+        /* 工作树 seed 的 staged/untracked 由真实 summary.changes 还原，而不是
+           由「行所在区域」推断（pending 不是 git 状态组，见 diffSeedOf）；
+           commit seed（带 hash）原样绕过，提交详情 diff 不受影响。 */
+        const resolved = seed.hash === undefined || seed.hash === null
+          ? Object.assign({}, seed, diffSeedOf(summary === null ? null : summary.changes, seed.path))
+          : seed
+        if (previewDiff(resolved) === true) return
         /* The pane header names the file; its close button clears the selection
            again, so the inline path owns selectedPath here too. */
-        setSelectedPath(seed.path === undefined ? null : seed.path)
-        setDiffPath(seed.path === undefined || seed.path === null ? null : seed.path)
+        setSelectedPath(resolved.path === undefined ? null : resolved.path)
+        setDiffPath(resolved.path === undefined || resolved.path === null ? null : resolved.path)
         /* Compact chrome: the diff lives in a tab, so opening a file shows it. */
         setSplitTab('diff')
-        if (seed.hash !== undefined && seed.hash !== null) {
-          setDiffContext({ kind: 'commit', hash: seed.hash, subject: seed.subject || '' })
-          void openDiff({ hash: seed.hash, path: seed.path })
+        if (resolved.hash !== undefined && resolved.hash !== null) {
+          setDiffContext({ kind: 'commit', hash: resolved.hash, subject: resolved.subject || '' })
+          void openDiff({ hash: resolved.hash, path: resolved.path })
           return
         }
-        setDiffContext({ kind: 'worktree', staged: seed.staged === true, untracked: seed.untracked === true })
-        void openDiff({ path: seed.path, staged: seed.staged === true, untracked: seed.untracked === true })
-      }, [previewDiff, openDiff])
+        setDiffContext({ kind: 'worktree', staged: resolved.staged === true, untracked: resolved.untracked === true })
+        void openDiff({ path: resolved.path, staged: resolved.staged === true, untracked: resolved.untracked === true })
+      }, [previewDiff, openDiff, summary])
 
       /* Inline pane → right sidebar (issue #28): keep the inline pane and add a
          second view of the same diff. better-sidebar's DiffTab handles a
@@ -18084,11 +18334,11 @@ window.__ModuleLoader__.load({
           const alive = new Set()
           /* 待提交去重（D3）：已标记进待提交区的文件其 group:path 行已从列表
              隐藏，refresh 后不得再作为选中键保留；待提交行的 pending:path 键
-             照旧保留。 */
-          for (const entry of changes.conflicted) { if (pendingPaths.has(entry.path) !== true) alive.add('conflicted:' + entry.path) }
-          for (const entry of changes.staged) { if (pendingPaths.has(entry.path) !== true) alive.add('staged:' + entry.path) }
-          for (const entry of changes.unstaged) { if (pendingPaths.has(entry.path) !== true) alive.add('unstaged:' + entry.path) }
-          for (const entry of changes.untracked) { if (pendingPaths.has(entry.path) !== true) alive.add('untracked:' + entry.path) }
+             照旧保留。工程外文件同样不显示，也不得作为选中键存活。 */
+          for (const entry of changes.conflicted) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) alive.add('conflicted:' + entry.path) }
+          for (const entry of changes.staged) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) alive.add('staged:' + entry.path) }
+          for (const entry of changes.unstaged) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) alive.add('unstaged:' + entry.path) }
+          for (const entry of changes.untracked) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) alive.add('untracked:' + entry.path) }
           /* v0.37.9: 待提交行的选中在 refresh 后仍要保留（只要该路径还在
              pendingPaths 集合里）。否则刚多选的待提交行会被当成失效键清掉。 */
           for (const path of pendingPaths) alive.add('pending:' + path)
@@ -18098,7 +18348,7 @@ window.__ModuleLoader__.load({
           }
           return next.size === previous.size ? previous : next
         })
-      }, [summary, pendingPaths])
+      }, [summary, pendingPaths, projectPrefix])
       /* Changes-list keyboard scope: Ctrl/Cmd+C copies paths, Delete opens the
          grouped discard confirm, Ctrl+A selects everything but ignored, Esc
          clears. Typing targets keep their native behaviour. */
@@ -18135,11 +18385,12 @@ window.__ModuleLoader__.load({
           if (changes === null) return
           event.preventDefault()
           const next = new Set()
-          /* 待提交去重（D3）：Ctrl+A 只选仍显示在列表里的文件，跳过已进待提交区的路径。 */
-          for (const entry of changes.conflicted) { if (pendingPaths.has(entry.path) !== true) next.add('conflicted:' + entry.path) }
-          for (const entry of changes.staged) { if (pendingPaths.has(entry.path) !== true) next.add('staged:' + entry.path) }
-          for (const entry of changes.unstaged) { if (pendingPaths.has(entry.path) !== true) next.add('unstaged:' + entry.path) }
-          for (const entry of changes.untracked) { if (pendingPaths.has(entry.path) !== true) next.add('untracked:' + entry.path) }
+          /* 待提交去重（D3）：Ctrl+A 只选仍显示在列表里的文件，跳过已进待提交区
+             的路径；工程外文件已从列表过滤，也不能被全选。 */
+          for (const entry of changes.conflicted) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) next.add('conflicted:' + entry.path) }
+          for (const entry of changes.staged) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) next.add('staged:' + entry.path) }
+          for (const entry of changes.unstaged) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) next.add('unstaged:' + entry.path) }
+          for (const entry of changes.untracked) { if (pendingPaths.has(entry.path) !== true && projectVisibleOf(entry.path, projectPrefix)) next.add('untracked:' + entry.path) }
           setChangeSelection(next)
           return
         }
@@ -19036,6 +19287,13 @@ window.__ModuleLoader__.load({
         const stageable = summary === null ? [] : summary.changes.unstaged.concat(summary.changes.untracked)
         const stagedPaths = summary === null ? [] : summary.changes.staged.map((entry) => entry.path)
         const allChangePaths = stagedPaths.concat(stageable.map((entry) => entry.path))
+        /* 待提交去重(D1)：N 与 run() 添加的路径集合严格同源 —— 四组口径
+           与头部「变更 N」一致，跳过已进待提交区的路径并按路径去重。 */
+        const pendAddGroups = summary === null ? [] : [
+          ['conflicted', summary.changes.conflicted], ['staged', summary.changes.staged],
+          ['unstaged', summary.changes.unstaged], ['untracked', summary.changes.untracked],
+        ]
+        const pendAddPaths = pendingAddPathsOf(pendAddGroups, pendingPaths)
         const sort = (key) => () => setSortKey(key)
         const operation = summary === null ? null : summary.operation
         const pickRemote = (run) => (ev) => openMenuAt(ev, remoteNames.map((name) => ({
@@ -19060,7 +19318,7 @@ window.__ModuleLoader__.load({
           { id: 'view-dir', icon: 'folder', tone: 'secondary', label: t('changes.groupDir'), active: groupBy === 'dir', run: () => setGroupBy('dir') },
           /* 全部添加到待提交（用户要求）：一次把所有变更文件标记进待提交区，
              复用 menu.pendAddN 的「添加 N 个文件至“待提交”」文案，零新键。 */
-          allChangePaths.length > 0 ? { id: 'pend-all', icon: 'inbox', tone: 'accent', label: fill(t('menu.pendAddN'), { n: allChangePaths.length }), run: () => { for (const path of allChangePaths) togglePending(path, true) } } : null,
+          pendAddPaths.length > 0 ? { id: 'pend-all', icon: 'inbox', tone: 'accent', label: fill(t('menu.pendAddN'), { n: pendAddPaths.length }), run: () => { for (const path of pendAddPaths) togglePending(path, true) } } : null,
           { id: 'view-sort', icon: 'compare', tone: 'secondary', label: t('more.sort'), items: [
             { id: 'sort-git', label: t('more.sortGit'), active: sortKey === 'git', run: sort('git') },
             { id: 'sort-path', label: t('more.sortPath'), active: sortKey === 'path', run: sort('path') },
@@ -20099,8 +20357,6 @@ window.__ModuleLoader__.load({
       '.dig-settings-text-label{color:var(--dsw-alias-label-secondary);font-weight:400}',
       '.dig-settings-input{width:100%;box-sizing:border-box;font:inherit}',
       '.dig-commit-ai{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px}',
-      '.dig-commit-ai-hint{color:var(--dsw-alias-label-tertiary);font-size:11px}',
-      '.dig-commit-ai-hint-block{flex:1 0 100%;font-size:11px}',
       '.dig-commit-ai-note{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-brand-primary));font-size:11px;margin-bottom:4px;word-break:break-word}',
       '.dig-commit-ai-follow{margin-left:0;color:var(--dsw-alias-brand-primary);text-decoration:underline;white-space:nowrap}',
       '.dig-commit-box-compact .dig-commit-ai-note{flex:1 0 100%;margin-bottom:0}',
@@ -20307,11 +20563,10 @@ window.__ModuleLoader__.load({
       '.dig-row-tag .dig-row-label{color:var(--dsw-alias-state-warn-primary,var(--dsw-alias-brand-primary));font-weight:500}',
       '.dig-row-head .dig-row-label{font-weight:600}',
       '.dig-row-icon{display:inline-flex;flex:none;opacity:.9}',
-      '.dig-row-label{overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;font-weight:600}',
-      // Inline tracking target (issue #18): flex:none so it never starves the
-      // label, capped and ellipsised so a long origin/… cannot push the badges.
-      '.dig-row-sub{color:var(--dsw-alias-label-tertiary);font-size:11px;flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis}',
-      '.dig-row-dir{margin-left:auto;opacity:.75}',
+      '.dig-row-label{overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0;font-weight:600}',
+      /* 文件路径段（恢复展示，用户要求）：tertiary 色比文件名的 primary 稍灰；
+         可收缩到 0、过长省略号，让 flex:none 的 ± 统计与行尾按钮始终可见。 */
+      '.dig-row-sub{color:var(--dsw-alias-label-tertiary);font-size:11px;flex:0 1 auto;min-width:0;max-width:45%;overflow:hidden;text-overflow:ellipsis}',
       '.dig-badge{font-size:10px;padding:0 5px;border-radius:999px;corner-shape:round;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);flex:none}',
       /* Ahead/behind colours + size (user request): pending pushes read green,
          pending pulls read blue — the same semantics in the tree rows and the

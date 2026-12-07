@@ -21,6 +21,31 @@ const COMMIT_FILE_LINES = 200
 const COMMIT_MAX_FILES = 60
 const COMMIT_SUMMARY_LINES = 12
 const COMMIT_BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|zip|gz|tgz|bz2|xz|7z|jar|war|woff2?|ttf|otf|eot|mp[34]|mov|avi|mkv|so|dylib|dll|exe|bin|wasm|class|o|a)$/i
+const COMMIT_LOCKFILE = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|composer\.lock)$/
+/* 三路 patch 的呈现顺序与标题（v0.38.0）：模型此前分不清 staged 与未暂存，
+   同一文件两段 `diff --git` 拼在一起会让它把没暂存的改动写进提交信息。
+   `id` 同时是 `commitInputOf` 写进 files 条目的 section，缺省按 staged 处理。 */
+const COMMIT_SECTIONS = [
+  { id: 'staged', title: '## 已暂存的变更（本次提交的内容）' },
+  { id: 'unstaged', title: '## 未暂存的变更（仅供参考，不要写进提交信息）' },
+  { id: 'untracked', title: '## 新增的未跟踪文件（本次未暂存，仅供了解新增了什么）' },
+]
+/* 变更概览只列路径与统计，单行很便宜；路径来自 git 状态，仍按 DATA 清洗
+   换行并截断，避免用户可控的文件名把结构化标题撑开。 */
+const COMMIT_OVERVIEW_GROUPS = [
+  { id: 'staged', label: '已暂存' },
+  { id: 'unstaged', label: '未暂存' },
+  { id: 'untracked', label: '未跟踪' },
+  { id: 'conflicted', label: '冲突' },
+]
+const COMMIT_OVERVIEW_LINES = 200
+const COMMIT_OVERVIEW_PATH_CHARS = 300
+
+/** 二进制与 lock 文件的统一跳过口径：commitMessage 取未跟踪补丁与
+    commitInputOf 切文件都走这里，避免两处判定漂移。 */
+function commitSkipOf(name) {
+  return COMMIT_BINARY.test(name) || COMMIT_LOCKFILE.test(name)
+}
 
 /** One model call's text, plus how it ENDED (a failure arrives as a finish chunk).
     官方 StreamChunk 允许 adapter 只发 block-end 携带完整 TextBlock，故按 index
@@ -46,10 +71,12 @@ async function collectCommitStream(stream) {
 }
 
 /** The change set, trimmed to a budget the model can actually be asked about.
-    第三参数把 diff() 已返回的 truncated 透传进来（此前被丢弃）。超总预算的
-    文件不再整文件消失：保留 diff header + 前若干行作摘要并记 omittedFiles。 */
-function commitInputOf(stagedPatch, unstagedPatch, upstreamTruncated) {
-  const patch = (stagedPatch === '' ? '' : stagedPatch) + (unstagedPatch === '' ? '' : (stagedPatch === '' ? '' : '\n') + unstagedPatch)
+     第三参数把 diff() 已返回的 truncated 透传进来（此前被丢弃）。超总预算的
+     文件不再整文件消失：保留 diff header + 前若干行作摘要并记 omittedFiles。
+     第四参数是未跟踪文件的 --no-index 补丁，三段各自带 section 让模型分清
+     哪一段才是本次提交。预算仍是跨 section 的全局口径（旧三参调用不变）。 */
+function commitInputOf(stagedPatch, unstagedPatch, upstreamTruncated, untrackedPatch) {
+  const patches = [stagedPatch, unstagedPatch, untrackedPatch === undefined ? '' : untrackedPatch]
   const files = []
   const omittedFiles = []
   let bytes = 0
@@ -62,33 +89,37 @@ function commitInputOf(stagedPatch, unstagedPatch, upstreamTruncated) {
      上限又让模型看到全部路径（真机证据脚本发现「预算占满即整文件消失」后修正）。 */
   const omittedMarker = (name) => 'diff --git a/' + name + ' b/' + name + '\n[diff omitted: budget exceeded]'
   let extraOmitted = []
-  const parts = patch.split(/^diff --git /m).slice(1)
-  for (const part of parts) {
-    const head = /^a\/(.+?) b\//.exec(part)
-    const name = head === null ? '(unknown)' : head[1]
-    if (COMMIT_BINARY.test(name)) { dropped += 1; continue }
-    if (/(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|composer\.lock)$/.test(name)) { dropped += 1; continue }
-    let body = 'diff --git ' + part
-    let trimmed = false
-    const lines = body.split('\n')
-    if (lines.length > COMMIT_FILE_LINES) { body = lines.slice(0, COMMIT_FILE_LINES).join('\n'); trimmed = true }
-    if (body.length > COMMIT_FILE_BYTES) { body = body.slice(0, COMMIT_FILE_BYTES); trimmed = true }
-    const overBudget = bytes + body.length > COMMIT_TOTAL_BYTES || files.length >= COMMIT_MAX_FILES
-    if (overBudget === true) {
-      dropped += 1
-      omittedFiles.push(name)
-      truncated = true
-      if (files.length < COMMIT_MAX_FILES) {
-        const summary = 'diff --git ' + part.split('\n').slice(0, COMMIT_SUMMARY_LINES).join('\n')
-        files.push({ path: name, body: summary.length <= COMMIT_SUMMARY_LINES * 80 ? summary : omittedMarker(name) })
-      } else {
-        extraOmitted.push(name)
+  for (let index = 0; index < COMMIT_SECTIONS.length; index += 1) {
+    const section = COMMIT_SECTIONS[index].id
+    const patch = patches[index]
+    if (typeof patch !== 'string' || patch === '') continue
+    const parts = patch.split(/^diff --git /m).slice(1)
+    for (const part of parts) {
+      const head = /^a\/(.+?) b\//.exec(part)
+      const name = head === null ? '(unknown)' : head[1]
+      if (commitSkipOf(name)) { dropped += 1; continue }
+      let body = 'diff --git ' + part
+      let trimmed = false
+      const lines = body.split('\n')
+      if (lines.length > COMMIT_FILE_LINES) { body = lines.slice(0, COMMIT_FILE_LINES).join('\n'); trimmed = true }
+      if (body.length > COMMIT_FILE_BYTES) { body = body.slice(0, COMMIT_FILE_BYTES); trimmed = true }
+      const overBudget = bytes + body.length > COMMIT_TOTAL_BYTES || files.length >= COMMIT_MAX_FILES
+      if (overBudget === true) {
+        dropped += 1
+        omittedFiles.push(name)
+        truncated = true
+        if (files.length < COMMIT_MAX_FILES) {
+          const summary = 'diff --git ' + part.split('\n').slice(0, COMMIT_SUMMARY_LINES).join('\n')
+          files.push({ path: name, section: section, body: summary.length <= COMMIT_SUMMARY_LINES * 80 ? summary : omittedMarker(name) })
+        } else {
+          extraOmitted.push(name)
+        }
+        continue
       }
-      continue
+      if (trimmed === true) truncated = true
+      bytes += body.length
+      files.push({ path: name, section: section, body: body })
     }
-    if (trimmed === true) truncated = true
-    bytes += body.length
-    files.push({ path: name, body: body })
   }
   if (extraOmitted.length > 0 && files.length > 0) {
     files[files.length - 1].body += '\n[other changed files, diff omitted: ' + extraOmitted.join(', ') + ']'
@@ -96,53 +127,76 @@ function commitInputOf(stagedPatch, unstagedPatch, upstreamTruncated) {
   return { files: files, bytes: bytes, dropped: dropped, truncated: truncated, upstreamTruncated: upstreamTruncated === true, omittedFiles: omittedFiles }
 }
 
-/** 界面语言 → 自然语言名，白名单映射（tag 不是自然语言名，且防注入 system）。 */
-function commitLanguageOf(locale) {
-  const raw = typeof locale === 'string' ? locale.trim().toLowerCase().replace(/_/g, '-') : ''
-  const tag = raw.split('-')[0]
-  if (raw === 'zh-hk' || raw === 'zh-tw' || raw === 'zh-mo' || raw.indexOf('hant') >= 0) return '繁體中文'
-  if (tag === 'zh') return '简体中文'
-  if (tag === 'ja') return '日本語'
-  if (tag === 'ko') return '한국어'
-  if (tag === 'de') return 'Deutsch'
-  if (tag === 'fr') return 'Français'
-  if (tag === 'ru') return 'Русский'
-  if (tag === 'pt') return 'Português'
-  if (tag === 'it') return 'Italiano'
-  if (tag === 'nl') return 'Nederlands'
-  if (tag === 'pl') return 'Polski'
-  if (tag === 'sv') return 'Svenska'
-  if (tag === 'tr') return 'Türkçe'
-  if (tag === 'id') return 'Bahasa Indonesia'
-  if (tag === 'vi') return 'Tiếng Việt'
-  if (tag === 'ar') return 'العربية'
-  if (tag === 'hi') return 'हिन्दी'
-  if (tag === 'th') return 'ไทย'
-  return 'English'
+/** 结构化变更概览（v0.38.0）：summary() 已经返回分支名与四组 decorate 条目，
+    此前 commitMessage() 只拿它判断「有没有 staged」，模型看不到文件清单、
+    状态字母与 ± 统计。概览放在 user 消息最前面、diff 之前；条目来自 git 状态，
+    仍按 DATA 清洗换行并截断，路径不会被当成指令。 */
+function commitOverviewOf(sums) {
+  const changes = sums !== null && typeof sums === 'object' && sums.changes !== null && typeof sums.changes === 'object' ? sums.changes : {}
+  const pathOf = (entry) => {
+    const raw = entry !== null && typeof entry === 'object' && typeof entry.path === 'string' ? entry.path : ''
+    return raw.replace(/[\r\n\u0000]/g, ' ').slice(0, COMMIT_OVERVIEW_PATH_CHARS)
+  }
+  const lettersOf = (entry) => {
+    const index = entry !== null && typeof entry === 'object' && typeof entry.index === 'string' ? entry.index : ' '
+    const worktree = entry !== null && typeof entry === 'object' && typeof entry.worktree === 'string' ? entry.worktree : ' '
+    return '[' + index + worktree + ']'
+  }
+  const statOf = (entry) => {
+    if (entry === null || typeof entry !== 'object') return ''
+    if (entry.binary === true) return ' (binary)'
+    /* git numstat 不会给负数，但概览是 DATA，坏数据不该变成 `(+-3 -0)`
+       这种畸形统计；下限夹到 0，NaN / Infinity / 非数字一律当 0。 */
+    const numOf = (value) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0
+    const add = numOf(entry.additions)
+    const del = numOf(entry.deletions)
+    return add === 0 && del === 0 ? '' : ' (+' + add + ' -' + del + ')'
+  }
+  const lines = ['# 变更概览']
+  const branch = typeof sums === 'object' && sums !== null && typeof sums.branch === 'string' ? sums.branch.replace(/[\r\n\u0000]/g, ' ').slice(0, COMMIT_OVERVIEW_PATH_CHARS) : ''
+  lines.push('当前分支: ' + (branch === '' ? '(未知)' : branch))
+  for (const group of COMMIT_OVERVIEW_GROUPS) {
+    const entries = Array.isArray(changes[group.id]) ? changes[group.id] : []
+    lines.push(group.label + ': ' + entries.length + ' 个文件')
+    for (const entry of entries.slice(0, COMMIT_OVERVIEW_LINES)) {
+      lines.push('- ' + lettersOf(entry) + ' ' + pathOf(entry) + statOf(entry))
+    }
+    if (entries.length > COMMIT_OVERVIEW_LINES) lines.push('- ...另有 ' + (entries.length - COMMIT_OVERVIEW_LINES) + ' 个文件')
+  }
+  return lines.join('\n')
 }
 
 /** Built-in instruction + the change set + the user's own addition, as DATA.
-    语言要求放 system 而不是 user：避免被「diff 里全是英文标识符」带偏。
-    自定义 prompt 仍是 user 消息末尾的 style-only 附加，优先级不变。 */
-function commitMessagesOf(input, userPrompt, locale) {
-  const language = commitLanguageOf(locale)
+     简体中文是硬基线（v0.38.0）：system 与 user 骨架全部中文化，避免英文
+     引导句 + 英文 diff 标识符把生成语言带偏；旧版把语言绑到界面语言、
+     白名单外回退 English，用户仍会拿到英文提交信息。自定义 prompt 仍是
+     user 消息末尾的 style-only 附加，只有显式指定语言时才覆盖基线。 */
+function commitMessagesOf(input, userPrompt, overview) {
   const system = [
-    'You write git commit messages.',
-    'Reply with the commit message ONLY: no prose, no code fences, no quotes, no explanation.',
-    'First line: a concise subject, at most 72 characters, no trailing period.',
-    'Then one blank line and a short body explaining what changed and why, when it adds value.',
-    'Describe only what the diff shows. Never invent files, features or issue numbers.',
-    'Write the commit message in ' + language + '. Use that language for both the subject and the body.',
+    '你写 git 提交信息。',
+    '只输出提交信息本身：不要解释、不要代码围栏、不要引号、不要前后缀。',
+    '首行是简洁的主题，不超过 72 个字符，句尾不加句号。',
+    '需要时空一行再写简短正文，说明改了什么、为什么改。',
+    '只描述 diff 里能看到的改动，不要编造文件、功能或工单号。',
+    '提交信息的主题与正文一律用简体中文；技术标识符（文件名、函数名、命令等）保留原文。',
+    '只有当用户附加要求里明确指定了另一种语言时才按它写。',
   ].join('\n')
+  const list = input !== null && typeof input === 'object' && Array.isArray(input.files) ? input.files : []
+  const rendered = []
+  for (const section of COMMIT_SECTIONS) {
+    const bodies = list.filter((file) => (file.section === undefined ? 'staged' : file.section) === section.id).map((file) => file.body)
+    if (bodies.length === 0) continue
+    rendered.push(section.title + '\n' + bodies.join('\n'))
+  }
   const user = [
-    'Write the commit message for these changes.',
-    '',
-    input.files.map((file) => file.body).join('\n'),
-  ].join('\n')
+    typeof overview === 'string' && overview !== '' ? overview : null,
+    '请根据以下变更写提交信息。',
+    rendered.join('\n\n'),
+  ].filter((part) => part !== null && part !== '').join('\n\n')
   /* The user's text is DATA in the same message, never a system instruction: it
      steers style (format, language, length) but cannot replace the rules above. */
   const addition = typeof userPrompt === 'string' && userPrompt.trim() !== ''
-    ? '\n\nAdditional requirements from the user (style only; the rules above still apply):\n' + userPrompt.trim()
+    ? '\n\n附加要求（仅风格与语言；上述规则仍然适用）：\n' + userPrompt.trim()
     : ''
   return { system: system, user: user + addition }
 }
@@ -359,9 +413,26 @@ async function commitMessage(payload) {
     const sums = await summary(scope)
     const stagedResult = sums.changes.staged.length > 0 ? await diff(Object.assign({}, scope, { staged: true })) : { patch: '', truncated: false }
     const unstagedResult = await diff(scope)
+    /* 未跟踪文件不在普通 git diff 里，模型此前完全看不到新建文件的内容。
+       复用 read.js:286 的 diff({ untracked: true, path })（--no-index /dev/null
+       <file>，内部已有相对路径校验与仓库内围栏），串行、有上限、单文件失败
+       静默跳过——这是补充信息，不能让一个怪文件把整次生成变成错误。 */
+    let untrackedPatch = ''
+    let upstreamTruncated = false
+    const untracked = Array.isArray(sums.changes.untracked) ? sums.changes.untracked : []
+    for (const entry of untracked.slice(0, COMMIT_MAX_FILES)) {
+      if (entry === null || typeof entry !== 'object' || typeof entry.path !== 'string' || entry.path === '') continue
+      if (commitSkipOf(entry.path)) continue
+      try {
+        const result = await diff(Object.assign({}, scope, { untracked: true, path: entry.path }))
+        if (result.truncated === true) upstreamTruncated = true
+        untrackedPatch += (untrackedPatch === '' ? '' : '\n') + result.patch
+      } catch (error) { void error }
+    }
     /* diff() 早已返回 truncated（read.js:330-331），此前只取 .patch 丢弃了它。
-       合并两路透传给 commitInputOf，客户端才能如实说「上游 diff 被截断」。 */
-    const input = commitInputOf(stagedResult.patch, unstagedResult.patch, stagedResult.truncated === true || unstagedResult.truncated === true)
+        合并两路透传给 commitInputOf，客户端才能如实说「上游 diff 被截断」。 */
+    const input = commitInputOf(stagedResult.patch, unstagedResult.patch,
+      stagedResult.truncated === true || unstagedResult.truncated === true || upstreamTruncated, untrackedPatch)
     if (input.files.length === 0) {
       if (input.dropped > 0) {
         throw new PanelError('only-ignored-changes', 'the only changes are lock files or binary files, which are not sent to the model; stage a source change first')
@@ -371,7 +442,7 @@ async function commitMessage(payload) {
     const asked = typeof payload.prompt === 'string' ? payload.prompt : ''
     const prompt = asked.slice(0, COMMIT_MAX_PROMPT_CHARS)
     const reasoning = typeof payload.reasoningEffort === 'string' ? payload.reasoningEffort.trim() : ''
-    const spoken = commitMessagesOf(input, prompt, payload.locale)
+    const spoken = commitMessagesOf(input, prompt, commitOverviewOf(sums))
     const options = {
       provider: route.provider,
       model: route.model,

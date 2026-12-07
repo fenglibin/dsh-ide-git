@@ -92,6 +92,10 @@ function requireRelativePath(value) {
   const trimmed = value.trim()
   if (path.isAbsolute(trimmed)) return trimmed
   if (trimmed.split('/').includes('..')) throw badRequest('path must stay inside the repository')
+  /* NUL 与控制字符不能进 spawn 的 argv:Node 会在 spawn 之前抛
+     ERR_INVALID_ARG_VALUE,runGit 把它报成 git-missing / 500 且把绝对路径
+     回显给用户。git 路径本来也不含这些字节,在校验层就归到 bad-request。 */
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) throw badRequest('path contains invalid characters')
   return trimmed
 }
 

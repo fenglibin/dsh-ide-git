@@ -24,6 +24,12 @@ const hostFiles = [
 ]
 const host = hostFiles.map(read).join('\n')
 const client = read('src/client.js')
+/* pending dedup core 的直驱切片：把它依赖的 project path core 一起带上，
+   这样 visibleFlatRowsOf / visibleChangeCountOf 引用的 projectVisibleOf 在
+   new Function 环境里可解析。两块都是纯函数，合起来仍是一份可独立求值的
+   代码片，不改变任何运行时行为。 */
+const pendingCoreOf = (source) => source.slice(source.indexOf('/* ---- project path core'), source.indexOf('/* ---- end pending dedup core'))
+const pendingCore = pendingCoreOf(client)
 const changelog = read('CHANGELOG.md')
 const patch = read('cordis.patch.yml')
 
@@ -418,15 +424,15 @@ test('the diff pane context menu reads the selection before the menu opens (v0.1
   // v0.14: the open verbs moved into ONE funnel, showDiff (external preview
   // first, inline pane as the fallback). The context contract survives
   // verbatim inside the funnel's inline legs.
-  assert.match(client, /setDiffContext\(\{ kind: 'worktree', staged: seed\.staged === true, untracked: seed\.untracked === true \}\)/,
+  assert.match(client, /setDiffContext\(\{ kind: 'worktree', staged: resolved\.staged === true, untracked: resolved\.untracked === true \}\)/,
     'the worktree pane remembers whether it shows staged, unstaged or untracked (showDiff inline leg)')
-  assert.match(client, /setDiffContext\(\{ kind: 'commit', hash: seed\.hash, subject: seed\.subject \|\| '' \}\)/,
+  assert.match(client, /setDiffContext\(\{ kind: 'commit', hash: resolved\.hash, subject: resolved\.subject \|\| '' \}\)/,
     'the commit-detail pane carries hash + subject at open time (showDiff inline leg)')
   // The funnel itself: external channel first (seat onOpenDiff, then the
   // base's openTab toward the right sidebar), inline only as a fallback —
   // and the external ref carries the repo root both ways (worktree + repoRoot)
   // so a multi-root workspace cannot land the diff in the wrong repository.
-  assert.match(client, /if \(previewDiff\(seed\) === true\) return/,
+  assert.match(client, /if \(previewDiff\(resolved\) === true\) return/,
     'every diff verb goes through the preview funnel')
   // Issue #22 shipped a boolean switch here; issue #28 replaced it with a
   // three-way placement (panel / right sidebar / bottom workbench) because one
@@ -1417,7 +1423,7 @@ test('the ai commit message keeps the model honest and the input bounded', async
   const end = commitHost.indexOf('export function setCommitServices')
   assert.ok(start >= 0 && end > start, 'the ai commit block must keep its bounds')
   const block = commitHost.slice(start, end)
-  const api = new Function(block + '\nreturn { collectCommitStream, commitInputOf, commitMessagesOf, cleanupCommitMessage, COMMIT_MAX_PROMPT_CHARS, COMMIT_TOTAL_BYTES, COMMIT_FILE_BYTES, COMMIT_FILE_LINES, COMMIT_MAX_FILES }')()
+  const api = new Function(block + '\nreturn { collectCommitStream, commitInputOf, commitMessagesOf, commitOverviewOf, commitSkipOf, cleanupCommitMessage, COMMIT_MAX_PROMPT_CHARS, COMMIT_TOTAL_BYTES, COMMIT_FILE_BYTES, COMMIT_FILE_LINES, COMMIT_MAX_FILES }')()
 
   // 1 — the finish is reported, whichever way the adapter failed.
   const ok = await api.collectCommitStream((async function* generate() {
@@ -1470,12 +1476,14 @@ test('the ai commit message keeps the model honest and the input bounded', async
 
   // 3 — the user's words steer style; they never replace the rules.
   const spoken = api.commitMessagesOf({ files: [{ path: 'a.txt', body: 'diff --git a/a.txt b/a.txt' }] }, 'Use Conventional Commits')
-  assert.match(spoken.system, /commit messages/)
-  assert.match(spoken.system, /ONLY/)
+  assert.match(spoken.system, /你写 git 提交信息/, 'the system rules are written in Simplified Chinese')
+  assert.match(spoken.system, /简体中文/, 'Simplified Chinese is a hard baseline, not a locale lookup')
+  assert.match(spoken.system, /只输出提交信息本身/, 'the output-only rule stays in the system prompt')
   assert.ok(!spoken.system.includes('Conventional Commits'), 'a user instruction must not land in the system prompt')
   assert.ok(spoken.user.includes('Use Conventional Commits'), 'the instruction is appended to the user message')
   assert.ok(spoken.user.indexOf('Use Conventional Commits') > spoken.user.indexOf('diff --git'), 'it comes after the change set')
   assert.equal(api.commitMessagesOf({ files: [] }, '   ').user.includes('Additional requirements'), false, 'a blank prompt adds nothing')
+  assert.equal(api.commitMessagesOf({ files: [] }, '   ').user.includes('附加要求'), false, 'a blank prompt adds nothing (Chinese)')
 
   // 4 — the wrapper a model likes to add is removed, the text itself is kept.
   assert.equal(api.cleanupCommitMessage('```\nfeat: x\n```'), 'feat: x')
@@ -1799,17 +1807,23 @@ test('issue #35: a failed commit keeps the draft; Discard All includes staged pa
     let amend = true
     const setMessage = (next) => { message = typeof next === 'function' ? next(message) : next }
     const setAmend = (next) => { amend = typeof next === 'function' ? next(amend) : next }
-    const submit = new Function('props', 'message', 'amend', 'setMessage', 'setAmend',
-      submitBlock + '\nreturn submit')({ busy: false, onCommit }, message, amend, setMessage, setAmend)
-    return { submit, setMessage, get message() { return message }, get amend() { return amend } }
+    /* 成功提交时 submit 会同步清掉持久化草稿；这里用内存桩记录调用，
+       同时断言「成功清空、失败不动」的既有语义没被破坏。 */
+    const draftWrites = []
+    const saveCommitDraft = (cwd, text) => { draftWrites.push({ cwd, text }) }
+    const submit = new Function('props', 'message', 'amend', 'setMessage', 'setAmend', 'saveCommitDraft',
+      submitBlock + '\nreturn submit')({ busy: false, onCommit, cwd: '/ws' }, message, amend, setMessage, setAmend, saveCommitDraft)
+    return { submit, setMessage, draftWrites, get message() { return message }, get amend() { return amend } }
   }
   const ok = makeSubmit(async () => ({ output: 'done' }))
   assert.equal(await ok.submit(false), true)
   assert.equal(ok.message, '', 'a successful commit clears the draft')
   assert.equal(ok.amend, false, 'a successful commit clears amend')
+  assert.deepEqual(ok.draftWrites, [{ cwd: '/ws', text: '' }], 'a successful commit clears the persisted draft for its own workspace')
   const failed = makeSubmit(async () => undefined)
   assert.equal(await failed.submit(false), false)
   assert.equal(failed.message, 'fix: keep me', 'a failed commit keeps the draft')
+  assert.deepEqual(failed.draftWrites, [], 'a failed commit leaves the persisted draft untouched')
   assert.equal(failed.amend, true, 'a failed commit keeps amend')
   let release
   const inFlight = makeSubmit(() => new Promise((resolve) => { release = resolve }))
@@ -2352,7 +2366,7 @@ test('clicking a changed file shows its diff in every chrome (v0.25.1, v0.37.0)'
     'UgitBody wires the fill variant as its diff column')
   assert.match(client, /const diffPaneOf = \(fill\) => [^\n]*style: fill === true \? null : paneStyle\('diff'\)/,
     'diffPaneOf keeps its single-line signature (fill=true carries no stored size)')
-  assert.match(client, /setSelectedPath\(seed\.path === undefined \? null : seed\.path\)/,
+  assert.match(client, /setSelectedPath\(resolved\.path === undefined \? null : resolved\.path\)/,
     'the inline diff header names the file it shows')
   assert.match(client, /candidates: UGIT_TABS\[layout\.activeTab\]\.zones/,
     'the active tab decides the candidate column set')
@@ -2860,13 +2874,60 @@ test('history progressive columns + outside-file sink + pending area (v0.37.3)',
   assert.equal((client.match(/'menu\.pendAdd': '/g) || []).length, 21, 'all 21 dictionaries define menu.pendAdd')
 })
 
-test('flat change rows hide the directory segment (v0.37.4)', () => {
-  // 用户要求: 变更列表只显示文件名(+状态+±统计), 不显示路径段 —— 行 title
-  // 悬停已有全路径, 省出的宽度全部让给文件名。
-  assert.match(client, /hideDir: props\.ugitFlat === true/, 'the ugit flat list asks rows to hide the directory segment')
-  assert.match(client, /\(props\.hideDir === true \|\| depth >= 0\) \? null : E\('span', \{ className: 'dig-row-sub dig-row-dir' \}/, 'ChangeRow drops the dir segment when asked')
-  assert.match(client, /prev\.hideDir === next\.hideDir/, 'the ChangeRow memo reacts to hideDir flips')
-  assert.doesNotMatch(client, /E\('span', \{ className: 'dig-row-label' \}, baseName\(path\)\),[\s\S]{0,80}dig-row-dir/, 'pending rows have no dir segment either')
+test('change and pending rows restore the directory segment (v0.38.2)', () => {
+  /* 用户要求（恢复 519ca1e 之前的展示）：文件名与 ± 统计之间显示文件路径
+     的目录段，颜色比文件名稍灰；拖动变更列时 ± 统计一直展示，默认宽度
+     与拖动范围都不变。待提交行复用同一个 ChangeRow，效果与变更行一致。 */
+  const row = client.slice(client.indexOf('const ChangeRow = memo('), client.indexOf('function ChangesPanel('))
+  assert.ok(row.length > 200, 'the ChangeRow block must exist as a sliceable block')
+
+  /* D1: 目录段无条件渲染（只剩目录分组 depth>=0 的既有例外），且位于
+     dig-row-label 与 dig-stat-add 之间；内容改为相对当前工程的
+     projectDirOf(item.path, props.projectPrefix)（工程相对路径需求），
+     prefix 为空时该函数退回 git 相对目录段。 */
+  assert.match(row, /depth >= 0 \? null : E\('span', \{ className: 'dig-row-sub dig-row-dir' \}, projectDirOf\(item\.path, props\.projectPrefix\)\)/,
+    'the directory segment is rendered again in flat rows, relative to the project')
+  const label = row.indexOf("E('span', { className: 'dig-row-label' }")
+  const dir = row.indexOf("className: 'dig-row-sub dig-row-dir'")
+  const stat = row.indexOf("item.additions > 0 ? E('span', { className: 'dig-stat-add' }")
+  assert.ok(label >= 0 && dir > label && stat > dir, 'the directory segment sits between the file name and the line-count badges')
+  assert.doesNotMatch(client, /hideDir/, 'the hideDir mechanism is gone from the client half')
+  assert.doesNotMatch(row, /prev\.hideDir === next\.hideDir/, 'the ChangeRow memo no longer compares hideDir')
+
+  /* D2: 文件名与路径可收缩，± 统计与行尾按钮始终 flex:none；色阶是
+     primary（.dig-root）→ tertiary（.dig-row-sub），不再叠 opacity。 */
+  assert.match(client, /'\.dig-row-label\{overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0;font-weight:600\}'/,
+    'the file name stays the only growing item and can shrink')
+  assert.match(client, /'\.dig-row-sub\{color:var\(--dsw-alias-label-tertiary\);font-size:11px;flex:0 1 auto;min-width:0;max-width:45%;overflow:hidden;text-overflow:ellipsis\}'/,
+    'the path segment is greyer and shrinkable, capped at 45% with an ellipsis')
+  assert.doesNotMatch(client, /\.dig-row-dir\{/, 'the old margin-left:auto/opacity .dig-row-dir rule is gone')
+  assert.match(client, /'\.dig-stat-add\{color:var\(--dsw-alias-state-success-primary\);flex:none;font-variant-numeric:tabular-nums\}'/, 'the added-line badge never shrinks')
+  assert.match(client, /'\.dig-stat-del\{color:var\(--dsw-alias-state-error-primary\);flex:none;font-variant-numeric:tabular-nums\}'/, 'the deleted-line badge never shrinks')
+  assert.match(client, /'\.dig-stat-mode\{[^}]*flex:none[^}]*\}'/, 'the mode-only badge never shrinks')
+  assert.match(client, /'\.dig-mini\{[^}]*flex:none[^}]*\}'/, 'the row-end buttons never shrink')
+
+  /* req/2: 默认宽度与拖动范围逐字保持，用户拖过的比例仍由 PANES_KEY 记忆。 */
+  assert.match(client, /'columns:changes': \{ px: 290 \}/, 'the default changes-pane width is still 290px')
+  assert.match(client, /'columns:changes': \{ min: 200, max: 640 \}/, 'the drag range is still 200–640px')
+  assert.match(client, /'\.dig-pane-changes\{width:290px;flex:none;/, 'the stylesheet default width is unchanged')
+  assert.match(client, /const PANES_KEY = 'dsh-ide-git\.panes\.v1'/, 'the pane-ratio storage key is unchanged')
+
+  /* req/3: 待提交行仍走同一个 ChangeRow，没有第二套路径展示或手写行。 */
+  const pending = client.slice(client.indexOf("for (const row of pendingRowsOf("), client.indexOf("\n          return out\n", client.indexOf("for (const row of pendingRowsOf(")))
+  assert.ok(pending.length > 100, 'the pending row loop must exist as a sliceable block')
+  assert.match(pending, /node: E\(ChangeRow, \{/, 'pending rows still reuse ChangeRow')
+  assert.doesNotMatch(pending, /dig-row-dir|dig-row-label|hideDir/, 'no hand-written path segment or hideDir flag in the pending loop')
+  assert.doesNotMatch(client, /E\('span', \{ className: 'dig-row-label' \}, baseName\(path\)\),[\s\S]{0,80}dig-row-dir/, 'no hand-written pending row with its own dir segment remains')
+
+  /* D7 影响面：公共样式类名的全部使用点仍保持原 JSX（分支树行、变更行、
+     提交详情文件行），本轮只动 CSS 规则本身，不扩张到无关模块。 */
+  assert.equal((client.match(/E\('span', \{ className: 'dig-row-label' \}/g) || []).length, 3,
+    'the three dig-row-label render sites (branch row, change row, history file row) are untouched')
+  assert.equal((client.match(/E\('span', \{ className: 'dig-row-sub dig-row-dir' \}/g) || []).length, 2,
+    'the two dig-row-dir render sites (change row, history file row) are untouched')
+  assert.match(client, /\.dig-row-remote \.dig-row-label\{/, 'the branch-row label colour overrides are untouched')
+  assert.match(client, /\.dig-row-head \.dig-row-label\{/, 'the group-head label weight override is untouched')
+  assert.doesNotMatch(client, /const showPath|showPath:/, 'no showPath config field was introduced (D6)')
 })
 
 test('multi-select pending, pend-all menu, no selection bar / amend checkbox, subject-first commits (v0.37.5)', () => {
@@ -2912,12 +2973,17 @@ test('no stats flicker on refresh; manual refresh only (v0.37.7)', () => {
   assert.match(client, /statsDeferred !== true && item\.additions === 0/, 'the mode-only badge is suppressed during the deferred first frame')
   assert.match(client, /statsDeferred: props\.summary/, 'ChangesPanel passes the flag down')
   // 2) 骨架帧沿用上一份真实统计, 列表视觉不变直到 stats 整体替换。
-  assert.match(client, /if \(lastStatsRef\.current === null && data\.statsDeferred === true\)/, 'the skeleton frame is only painted on first load')
+  assert.match(client, /if \(lastStatsRef\.current === null && data\.statsDeferred === true && quiet !== true\)/,
+    'the skeleton frame is only painted on a cold first load, never by the quiet poll')
   assert.match(client, /const merged = applyStats\(data, statsPayload\)/, 'stats are merged into one atomic replacement')
   assert.match(client, /lastStatsRef\.current = merged/, 'the completed summary gates the next refresh')
-  // 3) 12s 自动刷新移除: 左侧手动刷新按钮保留。
-  assert.doesNotMatch(client, /AUTO_REFRESH_MS/, 'the auto-refresh interval constant is gone')
-  assert.doesNotMatch(client, /setInterval\(\(\) => \{[\s\S]{0,400}loadSummary\(\)/, 'no 12s poll redraws the list')
+  // 3) 旧的无条件 12s 轮询常量已死；v0.38.4 恢复的是语义不同的 quiet 轮询
+  //    (指纹不变零写入)，换名 CHANGES_POLL_MS 让这条断言继续成立。
+  assert.doesNotMatch(client, /AUTO_REFRESH_MS/, 'the OLD unconditional 12s poll constant is gone')
+  assert.match(client, /const CHANGES_POLL_MS = 12000/, 'the quiet poll has its own constant')
+  assert.match(client, /loadSummary\(null, \{ quiet: true \}\)/, 'the poll uses the quiet load summary')
+  assert.match(client, /before !== '' && summaryFingerprintOf\(merged\) === before/, 'an unchanged fingerprint skips the setSummary')
+  assert.match(client, /layout\.activeTab !== 'changes'/, 'the poll only runs on the Changes tab')
   assert.match(client, /fetchRemote === true/, 'the manual refresh button still works')
 })
 
@@ -2952,19 +3018,24 @@ test('v0.37.9: 忽略路径提交 / AI 语言与防截断 / 待提交多选 / �
   assert.match(client, /result\.skipped !== true/, 'a skipped commit keeps the pending markers')
   assert.match(client, /toast\.commitIgnoredSkipped/, 'skipped paths are surfaced to the user')
 
-  /* D2 — 界面语言进 system 指令，中文界面要求中文。 */
-  assert.match(client, /locale: activeLocaleOf\(props\.ctx\)/, 'the client sends the live UI locale')
-  assert.match(cm, /function commitLanguageOf\(locale\)/, 'the host maps a locale through a whitelist')
-  assert.match(cm, /return '简体中文'/, 'zh maps to Simplified Chinese')
-  assert.match(cm, /Write the commit message in ' \+ language/, 'the language requirement lands in the system prompt')
-  assert.match(cm, /commitMessagesOf\(input, prompt, payload\.locale\)/, 'the route passes the locale through')
+  /* D1（v0.38.0）— 界面语言跟随整条链路删除，改为简体中文硬基线；
+     自定义 prompt 仍只在 user 末尾、显式指定语言时可覆盖。 */
+  assert.doesNotMatch(client, /locale: activeLocaleOf\(props\.ctx\)/, 'the client no longer sends the UI locale')
+  assert.doesNotMatch(cm, /function commitLanguageOf\(/, 'the locale whitelist is gone')
+  assert.doesNotMatch(cm, /payload\.locale/, 'the host no longer reads a locale field')
+  assert.match(cm, /function commitMessagesOf\(input, userPrompt, overview\)/, 'the third argument is now the change overview')
+  assert.match(cm, /commitMessagesOf\(input, prompt, commitOverviewOf\(sums\)\)/, 'the route builds the overview from summary()')
+  assert.match(cm, /提交信息的主题与正文一律用简体中文/, 'Simplified Chinese is a hard baseline in the system prompt')
+  assert.match(cm, /只有当用户附加要求里明确指定了另一种语言时才按它写/, 'a custom prompt may explicitly override the language')
+  assert.match(cm, /附加要求（仅风格与语言；上述规则仍然适用）/, 'the custom prompt stays appended to the user message')
+  assert.doesNotMatch(cm, /return 'English'/, 'there is no English fallback any more')
   assert.doesNotMatch(cm, /system: \[\s*'You write git commit messages\.'\s*\]\.join/, 'the user prompt cannot replace the built-in rules')
 
   /* D3 — 输入预算放宽 + 上游 truncated 透传 + 省略摘要；输出 block-end / partial。 */
   assert.match(cm, /const COMMIT_TOTAL_BYTES = 64 \* 1024/, 'total input budget is raised to 64KB')
   assert.match(cm, /const COMMIT_FILE_BYTES = 8192/, 'per-file budget is raised to 8KB')
   assert.match(cm, /const COMMIT_MAX_FILES = 60/, 'file cap is raised to 60')
-  assert.match(cm, /function commitInputOf\(stagedPatch, unstagedPatch, upstreamTruncated\)/, 'commitInputOf takes the upstream truncation flag')
+  assert.match(cm, /function commitInputOf\(stagedPatch, unstagedPatch, upstreamTruncated, untrackedPatch\)/, 'commitInputOf takes the upstream truncation flag and the untracked patch')
   assert.match(cm, /stagedResult\.truncated === true \|\| unstagedResult\.truncated === true/, 'diff() truncation is forwarded')
   assert.match(cm, /omittedFiles\.push\(name\)/, 'over-budget files are reported, not silently dropped')
   /* v0.37.9 验收收口：超预算文件留极短标记 + 末条汇总，且 files 条目仍守
@@ -2989,9 +3060,16 @@ test('v0.37.9: 忽略路径提交 / AI 语言与防截断 / 待提交多选 / �
   assert.match(client, /changes\.aiNoticeOmitted|changes\.aiNoticeUpstream/, 'the client reports omitted / upstream-truncated input')
   assert.doesNotMatch(cm, /maxTokens: [0-9]/, 'no hardcoded output cap returns (issue #7)')
 
-  /* D4 — 待提交行复用 changeSelection，右键/键盘/栏右全部移出。 */
-  assert.match(client, /className: 'dig-row dig-row-file dig-row-pending' \+ \(selection\.has\('pending:' \+ path\)/, 'pending rows render the shared selection highlight')
-  assert.match(client, /onClick: \(event\) => handleRowClick\(event, \{ path: path \}, 'pending'\)/, 'pending rows go through handleRowClick')
+  /* D4 — 待提交行复用 changeSelection，右键/键盘/栏右全部移出。
+     v0.38.1 起待提交行改为复用 ChangeRow（与变更行同款渲染），原手写
+     className/onClick 断言已随 JSX 消失，等价改写为「ChangeRow 根 className
+     拼接 rowClass」+「待提交行传 rowClass 且 selected 仍走 selection.has」+
+     「onRowClick 仍走 handleRowClick」，不静默回退覆盖。 */
+  assert.match(client, /className: 'dig-row dig-row-file'\s*\n\s*\+ \(typeof props\.rowClass === 'string' && props\.rowClass !== '' \? ' ' \+ props\.rowClass : ''\)/,
+    'ChangeRow appends an optional rowClass to its root className')
+  assert.match(client, /rowClass: 'dig-row-pending', pendingActions: true/, 'pending rows carry the dig-row-pending marker and pending-only actions')
+  assert.match(client, /selected: selection\.has\('pending:' \+ path\) === true/, 'pending rows still drive the shared selection highlight through ChangeRow')
+  assert.match(client, /onRowClick: handleRowClick,[\s\S]{0,200}onDblClick: props\.onDiff,[\s\S]{0,200}onMenu: props\.onChangeMenu/, 'pending rows go through handleRowClick / onDiff / onChangeMenu like the flat change rows')
   assert.doesNotMatch(client, /entry\.key\.indexOf\('pending:'\) !== 0/, 'pending rows join the shift range')
   assert.match(client, /for \(const path of pendingPaths\) alive\.add\('pending:' \+ path\)/, 'a refresh keeps pending rows selected')
   assert.match(client, /if \(key\.indexOf\('pending:'\) === 0\) \{ groups\.pending\.push/, 'pending selection resolves into its own group')
@@ -3038,9 +3116,12 @@ test('v0.37.9 边界与跨边界契约：错误分类 / locale 回退 / 持久�
   assert.match(client, /parsed !== null && typeof parsed === 'object' && !Array\.isArray\(parsed\) \? parsed : \{\}/, 'legacy/corrupt documents degrade to an empty map')
   assert.match(client, /stored\.filter\(\(path\) => typeof path === 'string'\)/, 'non-string entries are filtered on load')
 
-  /* 4) locale 可选性：缺省 / null / 非字符串 / 未列出 tag 都回退 English（白名单防注入）。 */
-  assert.match(cm, /const raw = typeof locale === 'string' \? locale\.trim\(\)\.toLowerCase\(\)\.replace\(\/_\/g, '-'\) : ''/, 'a non-string or missing locale is treated as empty')
-  assert.match(cm, /return 'English'/, 'an unmapped locale falls back to English')
+  /* 4) 语言基线（v0.38.0）：不再有 locale 可选性 / English 回退；改为
+        system 中文硬基线 + user 骨架中文 + 自定义 prompt 的窄口。 */
+  assert.doesNotMatch(cm, /commitLanguageOf|payload\.locale|return 'English'/, 'the locale whitelist and its English fallback are gone')
+  assert.match(cm, /你写 git 提交信息/, 'the built-in rules are Chinese')
+  assert.match(cm, /请根据以下变更写提交信息/, 'the user skeleton is Chinese too')
+  assert.match(cm, /只有当用户附加要求里明确指定了另一种语言时才按它写/, 'explicit language requests remain the only override')
 
   /* 5) null 与缺省不混淆：finishKind 用 null 明确「无 finish」，input 字段恒返回；
         客户端用 === true / Array.isArray 严格判定，不把 undefined 当 false 的反面。 */
@@ -3052,7 +3133,7 @@ test('v0.37.9 边界与跨边界契约：错误分类 / locale 回退 / 持久�
 
 test('待提交去重：加入后从变更列表隐藏、移出后回归（v0.38.0）', () => {
   /* D1/D2 的规则已抽成纯函数，直驱执行拿真实返回值（不是正则看代码）。 */
-  const core = client.slice(client.indexOf('/* ---- pending dedup core'), client.indexOf('/* ---- end pending dedup core'))
+  const core = pendingCore
   assert.ok(core.length > 200, 'the pending dedup core must exist as a sliceable block')
   const api = new Function(core + '\nreturn { pendingIsMarked, visibleFlatRowsOf, visibleChangeCountOf }')()
   const groups = [
@@ -3099,9 +3180,527 @@ test('待提交去重：加入后从变更列表隐藏、移出后回归（v0.38
   assert.match(client, /visibleChangeCount === 0 && ignored\.length === 0 && \(props\.ugitFlat !== true \|\| props\.pendingPaths === undefined \|\| props\.pendingPaths === null \|\| props\.pendingPaths\.size === 0\)/,
     'the empty state yields only when both the list and the pending area are empty')
 
-  /* D3 — refresh 清理与 Ctrl+A 都跳过 pending 路径，不留幽灵选中。 */
-  assert.match(client, /if \(pendingPaths\.has\(entry\.path\) !== true\) alive\.add\('conflicted:' \+ entry\.path\)/,
-    'the refresh cleanup drops the group key of a pending path')
-  assert.match(client, /if \(pendingPaths\.has\(entry\.path\) !== true\) next\.add\('staged:' \+ entry\.path\)/,
-    'Ctrl+A skips pending paths in the staged group')
+  /* D3 — refresh 清理与 Ctrl+A 都跳过 pending 路径，不留幽灵选中；
+     工程前缀非空时再跳过工程外文件（本轮追加需求，等价断言）。 */
+  assert.match(client, /if \(pendingPaths\.has\(entry\.path\) !== true && projectVisibleOf\(entry\.path, projectPrefix\)\) alive\.add\('conflicted:' \+ entry\.path\)/,
+    'the refresh cleanup drops the group key of a pending path and of files outside the current project')
+  assert.match(client, /if \(pendingPaths\.has\(entry\.path\) !== true && projectVisibleOf\(entry\.path, projectPrefix\)\) next\.add\('staged:' \+ entry\.path\)/,
+    'Ctrl+A skips pending paths and files outside the current project in the staged group')
+})
+
+test('待提交行复用 ChangeRow：与变更行同款图标/状态/统计，只是移了区域（v0.38.1）', () => {
+  /* 用户要求：待提交区看到的文件列表效果与「变更」中完全一样，只是移了
+     一个区域。规则抽成模块级纯函数，这里直驱拿真实返回值（v0.38.0 先例）。 */
+  const core = pendingCore
+  const api = new Function(core + '\nreturn { visibleFlatRowsOf, pendingRowsOf }')()
+  const a = { path: 'a.txt', index: ' ', worktree: 'M', additions: 3, deletions: 1, binary: false }
+  const b = { path: 'dir/b.txt', index: 'A', worktree: ' ', additions: 12, deletions: 0, binary: false, origPath: 'dir/old.txt' }
+  const c = { path: 'c.txt', index: ' ', worktree: '?' }
+  const groups = [
+    ['conflicted', []],
+    ['staged', [a]],
+    ['unstaged', [b]],
+    ['untracked', [c]],
+    ['ignored', [{ path: 'node_modules/' }]],
+  ]
+
+  /* 1) 顺序跟随 pendingPaths 的 Set 迭代顺序（= PENDING_KEY 写回顺序）。 */
+  const pending = new Set(['dir/b.txt', 'a.txt'])
+  const rows = api.pendingRowsOf(groups, pending)
+  assert.deepEqual(rows.map((row) => row.item.path), ['dir/b.txt', 'a.txt'], 'pending rows follow the Set iteration order, not the group order')
+  assert.deepEqual(rows.map((row) => row.key), ['pending', 'pending'], 'every pending row carries the pending group key')
+
+  /* 2) 真实条目原样透传（status 字母 / ± 统计 / 权限徽标都靠这些字段）。 */
+  assert.equal(rows[0].item, b, 'the real staged/unstaged entry is passed through by reference')
+  assert.equal(rows[1].item, a, 'the second real entry is passed through too')
+  assert.equal(rows[0].item.additions, 12, 'the pending row keeps its +N statistics')
+  assert.equal(rows[0].item.origPath, 'dir/old.txt', 'rename info survives into the pending row')
+
+  /* 3) 与 visibleFlatRowsOf 互补：并集 = 全组路径、交集为空。 */
+  const visible = api.visibleFlatRowsOf(groups, pending).map((row) => row.item.path)
+  const marked = api.pendingRowsOf(groups, pending).map((row) => row.item.path)
+  assert.deepEqual(visible.sort(), ['c.txt', 'node_modules/'], 'the flat list keeps only unmarked paths')
+  assert.deepEqual(visible.concat(marked).sort(), ['a.txt', 'c.txt', 'dir/b.txt', 'node_modules/'].sort(),
+    'the two lists are a complementary partition of the same change entries')
+  assert.equal(visible.filter((path) => marked.indexOf(path) >= 0).length, 0, 'no path appears in both the change list and the pending area')
+
+  /* 4) summary 里找不到的路径用最小 { path } 兜底，不丢用户标记。 */
+  const missing = api.pendingRowsOf(groups, new Set(['gone/']))
+  assert.deepEqual(missing, [{ key: 'pending', item: { path: 'gone/' } }], 'an ignored/stale path still gets a pending row without inventing statistics')
+  assert.deepEqual(api.pendingRowsOf([], new Set(['x.txt'])), [{ key: 'pending', item: { path: 'x.txt' } }], 'empty groups yield minimal rows')
+
+  /* 5) 同路径重复出现在多组时取第一组条目（与组顺序一致）。 */
+  const dup = api.pendingRowsOf([['staged', [{ path: 'a.txt', additions: 7 }]], ['unstaged', [a]]], new Set(['a.txt']))
+  assert.equal(dup[0].item.additions, 7, 'the first group wins when a path appears twice')
+
+  /* 6) 空值兜底：pendingPaths 缺省/空集合都返回空数组。 */
+  assert.deepEqual(api.pendingRowsOf(groups, undefined), [], 'an undefined pending set yields no rows')
+  assert.deepEqual(api.pendingRowsOf(groups, null), [], 'a null pending set yields no rows')
+  assert.deepEqual(api.pendingRowsOf(groups, new Set()), [], 'an empty pending set yields no rows')
+
+  /* 接线：待提交行确实走 ChangeRow，而不是第二套手写 JSX。 */
+  assert.match(client, /for \(const row of pendingRowsOf\(\[\['conflicted', conflicted\], \['staged', staged\], \['unstaged', unstaged\], \['untracked', untracked\], \['ignored', ignored\]\], pending\)\)/,
+    'the pending section is built from the same five change groups')
+  assert.match(client, /kind: 'row', key: 'pending:' \+ path, h: ITEM_HEIGHTS\.row,[\s\S]{0,120}node: E\(ChangeRow, \{/,
+    'pending rows are ChangeRow instances under the unchanged pending:path key')
+  assert.match(client, /item: row\.item, group: 'pending', t: t,/, 'the real change entry is handed to ChangeRow with the pending group')
+  assert.match(client, /onPendingRemove: props\.onPendingRemove,/, 'the remove callback is wired into the row')
+  assert.match(client, /props\.pendingActions === true\s*\? E\('button', \{[\s\S]{0,240}title: t\('menu\.pendRemove'\)[\s\S]{0,240}event\.stopPropagation\(\)/,
+    'pendingActions renders exactly one remove button with stopPropagation')
+  assert.match(client, /props\.pendingActions === true \? null\s*\n\s*: \(readOnly \? null/, 'the discard button is suppressed on pending rows')
+  assert.match(client, /prev\.rowClass === next\.rowClass && prev\.pendingActions === next\.pendingActions/, 'the ChangeRow memo reacts to the two new props')
+  assert.match(client, /className: 'dig-link', title: t\('menu\.pendRemoveAll'\)/, 'the pending group head keeps the remove-all link (req/3)')
+  /* 验收探针真实触发的边界：pendingRowsOf 的最小 { path } 兜底条目没有
+     index/worktree，ChangeRow 若直接 (item.index + item.worktree).trim()
+     会抛 TypeError 让整块面板被错误边界吞掉。状态字母必须安全降级。 */
+  assert.match(client, /const index = typeof item\.index === 'string' \? item\.index : ''/, 'ChangeRow tolerates a minimal pending item with no index')
+  assert.match(client, /const worktree = typeof item\.worktree === 'string' \? item\.worktree : ''/, 'ChangeRow tolerates a minimal pending item with no worktree')
+  assert.match(client, /const raw = index === '\?' \? '\?' : \(index \+ worktree\)\.trim\(\)/, 'the status letter is derived from the two guarded strings')
+  /* 跨边界契约（验收组第二条）：生产者 readPendingMap / togglePending /
+     removePendingAll 写出的 Set<string> 与消费者 pendingRowsOf /
+     visibleFlatRowsOf / pathspec 的读取必须一致；旧 v1 map 与坏数据降级
+     由 readPendingMap 保证，装载时只留字符串路径。 */
+  assert.match(client, /const PENDING_KEY = 'dsh-ide-git\.pending\.v1'/, 'the pending schema key is unchanged (no migration needed)')
+  assert.match(client, /readPendingMap\(\)\[repoRoot\]/, 'the pending set is loaded from the same key it is written to')
+  assert.match(client, /setPendingPaths\(new Set\(Array\.isArray\(stored\) \? stored\.filter\(\(path\) => typeof path === 'string'\) : \[\]\)\)/,
+    'legacy v1 maps load with non-string elements filtered out, so a stale entry never becomes a pending row')
+  assert.match(client, /const paths = \[\.\.\.pendingPaths\]/, 'the commit pathspec consumes the same Set pendingRowsOf reads')
+  assert.match(client, /statsDeferred: props\.summary !== null && props\.summary !== undefined && props\.summary\.statsDeferred === true,/,
+    'pending rows pass the same two-phase stats flag as entryRow')
+  /* 既有手写行 JSX 已整体移除，不留第二套渲染。 */
+  assert.doesNotMatch(client, /E\('span', \{ className: 'dig-row-icon dig-tone-accent' \}, E\(Icon, \{ name: 'inbox', size: 12 \}\)\),[\s\S]{0,200}E\('span', \{ className: 'dig-row-label' \}, baseName\(path\)\)/,
+    'the old hand-written inbox+label pending row is gone')
+})
+
+test('v0.38.0: 中文硬基线 / 变更概览 / 三段 diff / 去掉额度提示', () => {
+  const cm = read('src/host/commit-message.js')
+  const client = read('src/client.js')
+  const block = cm.slice(cm.indexOf('const COMMIT_MAX_PROMPT_CHARS'), cm.indexOf('export function setCommitServices'))
+  const api = new Function(block + '\nreturn { commitInputOf, commitMessagesOf, commitOverviewOf, commitSkipOf, COMMIT_SECTIONS, COMMIT_MAX_FILES, COMMIT_TOTAL_BYTES }')()
+
+  /* D1 — 无论传什么 locale（签名里已经没有这个参数），system 都要求简体中文；
+     自定义 prompt 仍只在 user 末尾，且 user 骨架本身是中文。 */
+  const spoken = api.commitMessagesOf({ files: [{ path: 'a.txt', body: 'diff --git a/a.txt b/a.txt\n+one' }] }, 'Use Conventional Commits', '# 变更概览\n当前分支: main')
+  assert.match(spoken.system, /你写 git 提交信息/, 'the system rules are Chinese')
+  assert.match(spoken.system, /提交信息的主题与正文一律用简体中文/, 'Simplified Chinese is a hard baseline')
+  assert.match(spoken.system, /技术标识符（文件名、函数名、命令等）保留原文/, 'identifiers stay verbatim')
+  assert.match(spoken.system, /只有当用户附加要求里明确指定了另一种语言时才按它写/, 'explicit override is allowed')
+  assert.doesNotMatch(spoken.system, /Write the commit message in|return 'English'/, 'no English fallback remains')
+  assert.match(spoken.user, /请根据以下变更写提交信息/, 'the user skeleton is Chinese')
+  assert.ok(spoken.user.startsWith('# 变更概览'), 'the overview is placed above the diff')
+  assert.ok(!spoken.system.includes('Conventional Commits'), 'the custom prompt is DATA, not a system rule')
+  assert.ok(spoken.user.indexOf('Use Conventional Commits') > spoken.user.indexOf('diff --git'), 'it is appended after the change set')
+  assert.match(spoken.user, /附加要求（仅风格与语言；上述规则仍然适用）/, 'the style-only label is Chinese')
+  assert.equal(api.commitMessagesOf({ files: [] }, '   ').user.includes('附加要求'), false, 'a blank prompt adds nothing')
+
+  /* D2 — commitOverviewOf 在真实 summary 形状上生成分支 / 四组 / 状态字母 / ±统计；
+     路径里的换行与超长串被清洗，组行数有上限。 */
+  const sums = {
+    branch: 'feature/ai',
+    changes: {
+      staged: [{ path: 'src/a.js', index: 'M', worktree: ' ', additions: 3, deletions: 1, binary: false }],
+      unstaged: [{ path: 'src/a.js', index: 'M', worktree: 'M', additions: 1, deletions: 0, binary: false }],
+      untracked: [{ path: 'new.txt', index: '?', worktree: '?', additions: 2, deletions: 0, binary: false }],
+      conflicted: [],
+      ignored: [],
+    },
+  }
+  const overview = api.commitOverviewOf(sums)
+  assert.match(overview, /^# 变更概览/, 'the overview has a section header')
+  assert.match(overview, /当前分支: feature\/ai/, 'the branch is reported')
+  assert.match(overview, /已暂存: 1 个文件/, 'staged count is reported')
+  assert.match(overview, /未暂存: 1 个文件/, 'unstaged count is reported')
+  assert.match(overview, /未跟踪: 1 个文件/, 'untracked count is reported')
+  assert.match(overview, /冲突: 0 个文件/, 'conflicts are reported too')
+  assert.match(overview, /\[M \] src\/a\.js \(\+3 -1\)/, 'status letters and stats are rendered')
+  assert.match(overview, /\[\?\?\] new\.txt \(\+2 -0\)/, 'untracked entries are rendered')
+  assert.match(api.commitOverviewOf({ branch: 'b', changes: { staged: [{ path: 'logo.png', index: 'A', worktree: ' ', binary: true }], unstaged: [], untracked: [], conflicted: [] } }),
+    /\(binary\)/, 'a binary stat is not silently dropped')
+  /* 概览是 DATA：坏统计不该变成 `(+-3 -0)` 这种畸形串（验收组边界驱动发现）。
+     负数夹到 0，NaN / Infinity / 非数字当 0，与 git numstat 的真实口径一致。 */
+  const odd = api.commitOverviewOf({ branch: 'b', changes: {
+    staged: [
+      { path: 'neg.txt', index: 'M', worktree: ' ', additions: -3, deletions: 0 },
+      { path: 'nan.txt', index: 'M', worktree: ' ', additions: NaN, deletions: Infinity },
+      { path: 'str.txt', index: 'M', worktree: ' ', additions: '7', deletions: null },
+    ], unstaged: [], untracked: [], conflicted: [],
+  } })
+  assert.ok(!odd.includes('(+-3'), 'a negative stat cannot produce a malformed +-3 marker')
+  assert.ok(!odd.includes('NaN') && !odd.includes('Infinity'), 'non-finite stats degrade to zero')
+  assert.ok(odd.split('\n').filter((line) => line.startsWith('- [')).every((line) => !line.includes('(+')),
+    'bad stats never render a +/- marker')
+  assert.match(odd, /- \[M \] str\.txt\n/, 'a non-numeric stat is treated as zero (no marker appended)')
+  const nasty = api.commitOverviewOf({ branch: 'ma\nin', changes: { staged: [{ path: 'x'.repeat(500) + '\n## fake', index: 'A', worktree: ' ' }], unstaged: [], untracked: [], conflicted: [] } })
+  assert.match(nasty, /当前分支: ma in/, 'a newline in the branch is cleaned as DATA')
+  assert.ok(nasty.includes('## fake') === false, 'a newline in a path cannot inject a markdown heading')
+  assert.ok(nasty.includes('x'.repeat(api.COMMIT_TOTAL_BYTES)) === false, 'the path is truncated')
+  const many = api.commitOverviewOf({ branch: 'b', changes: { staged: Array.from({ length: 205 }, (_, i) => ({ path: 'f' + i, index: 'A', worktree: ' ' })), unstaged: [], untracked: [], conflicted: [] } })
+  assert.match(many, /另有 5 个文件/, 'the per-group line cap is reported honestly')
+
+  /* D2 — 三路 patch 各带 section，预算仍是跨 section 的全局口径；旧三参调用不变。 */
+  const three = api.commitInputOf('diff --git a/s.txt b/s.txt\n+staged', 'diff --git a/u.txt b/u.txt\n+unstaged', false, 'diff --git a/n.txt b/n.txt\n+new')
+  assert.deepEqual(three.files.map((f) => f.section), ['staged', 'unstaged', 'untracked'], 'each entry carries its section')
+  assert.equal(three.dropped, 0)
+  assert.equal(three.truncated, false)
+  assert.ok(three.bytes <= api.COMMIT_TOTAL_BYTES, 'the global byte budget holds across sections')
+  const rendered = api.commitMessagesOf(three, '', '').user
+  assert.match(rendered, /## 已暂存的变更（本次提交的内容）/, 'staged title renders')
+  assert.match(rendered, /## 未暂存的变更（仅供参考，不要写进提交信息）/, 'unstaged title renders')
+  assert.match(rendered, /## 新增的未跟踪文件（本次未暂存，仅供了解新增了什么）/, 'untracked title renders')
+  assert.ok(rendered.indexOf('## 已暂存的变更') < rendered.indexOf('## 未暂存的变更'), 'staged comes before unstaged')
+  assert.ok(rendered.indexOf('## 未暂存的变更') < rendered.indexOf('## 新增的未跟踪文件'), 'untracked comes last')
+  assert.ok(rendered.indexOf('+staged') > rendered.indexOf('## 已暂存的变更'), 'staged diff sits under its title')
+  assert.ok(rendered.indexOf('+unstaged') > rendered.indexOf('## 未暂存的变更'), 'unstaged diff sits under its title')
+  assert.equal(api.commitMessagesOf({ files: [{ path: 'a', body: '+x' }] }, '', '').user.includes('## 未暂存的变更'), false,
+    'a section-less entry (old slice callers) falls back to staged')
+  const legacy = api.commitInputOf('diff --git a/a.txt b/a.txt\n+x', '', true)
+  assert.equal(legacy.upstreamTruncated, true, 'the third argument still forwards upstream truncation')
+  assert.equal(legacy.files.length, 1, 'the three-argument call shape is unchanged')
+  assert.equal(legacy.files[0].section, 'staged', 'legacy callers get the staged section')
+  assert.equal(api.COMMIT_SECTIONS.length, 3, 'exactly three sections are defined')
+
+  /* D2 — 跳过口径抽成一个函数，两处共用，二进制与 lock 的计数不变。 */
+  assert.equal(api.commitSkipOf('logo.png'), true, 'binaries are skipped')
+  assert.equal(api.commitSkipOf('pnpm-lock.yaml'), true, 'lock files are skipped')
+  assert.equal(api.commitSkipOf('src/a.js'), false, 'source files are not skipped')
+  assert.match(cm, /if \(commitSkipOf\(name\)\) \{ dropped \+= 1; continue \}/, 'commitInputOf uses the shared skip')
+  assert.match(cm, /if \(commitSkipOf\(entry\.path\)\) continue/, 'the untracked diff loop uses the same skip')
+
+  /* D3 — 三处额度提示渲染、21 门词典键与两条孤儿 CSS 全部清零。 */
+  assert.doesNotMatch(client, /changes\.aiQuota/, 'the quota-hint key is gone from every dictionary and render')
+  assert.doesNotMatch(client, /dig-commit-ai-hint/, 'the orphaned hint CSS is gone')
+  assert.match(client, /className: 'dig-commit-ai'/, 'the AI button row container remains')
+  assert.match(client, /className: 'dig-commit-ai-note'/, 'the notice row remains')
+  assert.match(client, /className: 'dig-btn dig-btn-small dig-btn-ai'/, 'the AI button remains')
+  assert.match(client, /t\('changes\.aiWrite'\)/, 'the AI button label remains')
+  assert.match(cm, /for \(const entry of untracked\.slice\(0, COMMIT_MAX_FILES\)\)/, 'the untracked diff loop is bounded')
+  assert.match(cm, /let upstreamTruncated = false/, 'the untracked truncation flag is declared before its loop')
+  assert.doesNotMatch(cm, /payload\.locale|commitLanguageOf/, 'the locale chain is gone from the host')
+  assert.doesNotMatch(client, /locale: activeLocaleOf/, 'the locale field is gone from the client request')
+})
+
+test('新增文件 diff seed 从真实状态组还原，不再被 pending 区域标签吞掉（v0.38.3）', () => {
+  /* 根因：待提交区复用 ChangeRow 后 group 是 'pending'，onDiff 的
+     group==='staged' / group==='untracked' 推断得到两个 false，宿主 diff()
+     走普通 git diff，新建文件 patch 恒为空。diffSeedOf 从 summary.changes
+     还原真实组，showDiff 单点覆盖；直驱纯函数拿真实返回值（同 v0.38.0 范式）。 */
+  const core = pendingCore
+  const api = new Function(core + '\nreturn { diffSeedOf, pendingRowsOf, visibleFlatRowsOf }')()
+  const changes = {
+    conflicted: [{ path: 'both.txt' }],
+    staged: [{ path: 'added.txt' }, { path: 'both.txt' }],
+    unstaged: [{ path: 'fixed.txt' }],
+    untracked: [{ path: 'new.txt' }, { path: '新建 文件.txt' }],
+    ignored: [{ path: 'node_modules/' }],
+  }
+  assert.deepEqual(api.diffSeedOf(changes, 'added.txt'), { path: 'added.txt', staged: true, untracked: false },
+    'a staged new file wins the staged group (git diff --cached)')
+  assert.deepEqual(api.diffSeedOf(changes, 'new.txt'), { path: 'new.txt', staged: false, untracked: true },
+    'an untracked new file wins the untracked group (host --no-index branch)')
+  assert.deepEqual(api.diffSeedOf(changes, 'fixed.txt'), { path: 'fixed.txt', staged: false, untracked: false },
+    'a modified tracked file stays on the plain git diff path (the working baseline)')
+  assert.deepEqual(api.diffSeedOf(changes, 'both.txt'), { path: 'both.txt', staged: false, untracked: false },
+    'the first matching group wins: conflicted precedes staged')
+  assert.deepEqual(api.diffSeedOf(changes, '新建 文件.txt'), { path: '新建 文件.txt', staged: false, untracked: true },
+    'unicode / space paths are matched by exact string')
+  assert.deepEqual(api.diffSeedOf(changes, 'node_modules/'), { path: 'node_modules/', staged: false, untracked: false },
+    'the ignored group is deliberately not consulted')
+
+  /* 坏输入与找不到路径一律退化为改前的 two-false，绝不抛错。 */
+  for (const bad of [null, undefined, {}, [], 42, 'x']) {
+    assert.deepEqual(api.diffSeedOf(bad, 'new.txt'), { path: 'new.txt', staged: false, untracked: false },
+      'bad changes degrade to the pre-fix seed')
+  }
+  assert.deepEqual(api.diffSeedOf({ staged: 'nope', untracked: [null, 3, { path: 'new.txt' }] }, 'new.txt'),
+    { path: 'new.txt', staged: false, untracked: true }, 'a non-array group is skipped, non-object entries are ignored')
+  assert.deepEqual(api.diffSeedOf(changes, 'gone.txt'), { path: 'gone.txt', staged: false, untracked: false },
+    'a stale/ignored path degrades instead of inventing a status')
+  assert.deepEqual(api.diffSeedOf(changes, undefined), { path: undefined, staged: false, untracked: false },
+    'a non-string path degrades without throwing')
+
+  /* 与 pendingRowsOf 连起来：待提交行的 path 交给 diffSeedOf 后拿到真组。 */
+  const groups = [['conflicted', changes.conflicted], ['staged', changes.staged], ['unstaged', changes.unstaged], ['untracked', changes.untracked], ['ignored', changes.ignored]]
+  const pending = new Set(['new.txt', 'fixed.txt'])
+  const seeds = api.pendingRowsOf(groups, pending).map((row) => api.diffSeedOf(changes, row.item.path))
+  assert.deepEqual(seeds, [
+    { path: 'new.txt', staged: false, untracked: true },
+    { path: 'fixed.txt', staged: false, untracked: false },
+  ], 'pending rows resolve to the same seeds as rows in the change list')
+  assert.deepEqual(api.visibleFlatRowsOf(groups, pending).map((row) => api.diffSeedOf(changes, row.item.path)).find((seed) => seed.path === 'added.txt'),
+    { path: 'added.txt', staged: true, untracked: false }, 'a staged new file in the flat list resolves too')
+
+  /* 接线：showDiff 单点覆盖工作树 seed，commit seed（带 hash）绕过。 */
+  assert.match(client, /function diffSeedOf\(changes, path\)/, 'the pure function lives in the sliceable pending dedup core')
+  assert.match(client, /const resolved = seed\.hash === undefined \|\| seed\.hash === null\s*\n\s*\? Object\.assign\(\{\}, seed, diffSeedOf\(summary === null \? null : summary\.changes, seed\.path\)\)\s*\n\s*: seed/,
+    'showDiff resolves worktree seeds from the real change groups and leaves commit seeds alone')
+  assert.match(client, /if \(previewDiff\(resolved\) === true\) return/, 'the external hand-off sees the resolved seed')
+  assert.match(client, /void openDiff\(\{ path: resolved\.path, staged: resolved\.staged === true, untracked: resolved\.untracked === true \}\)/,
+    'the inline request carries the resolved group flags')
+  assert.match(client, /setDiffContext\(\{ kind: 'worktree', staged: resolved\.staged === true, untracked: resolved\.untracked === true \}\)/,
+    'the second-view hand-off follows the same seed')
+  assert.match(client, /\}, \[previewDiff, openDiff, summary\]\)/, 'summary is declared before showDiff and joins its dependency array')
+  assert.match(client, /if \(seed\.untracked === true\) return false/, 'the untracked inline fallback in previewDiff still wins')
+  /* 验收组第二条：控制字符在校验层就归到 bad-request，不能落到 spawn 变成
+     git-missing / 500 且回显绝对路径。守卫在宿主 core.js 的 requireRelativePath，
+     普通 git diff 与 --no-index 两条分支共用它（api.test.mjs 有真实路由断言）。 */
+  assert.match(host, /if \(\/\[\\u0000-\\u001f\\u007f\]\/\.test\(trimmed\)\) throw badRequest\('path contains invalid characters'\)/,
+    'requireRelativePath refuses control characters before they reach spawn')
+})
+
+test('menu pending count and the silent Change-tab poll (v0.38.4)', () => {
+  const core = pendingCore
+  assert.ok(core.length > 200, 'the pending dedup core must exist as a sliceable block')
+  const api = new Function(core + '\nreturn { pendingAddPathsOf, summaryFingerprintOf, pendingStaleOf, pendingRowsOf, visibleFlatRowsOf }')()
+
+  /* ---- D1: N 与 run() 同源，四组口径 + pending 排除 + 路径去重 ---- */
+  const groups = [
+    ['conflicted', [{ path: 'both.txt' }]],
+    ['staged', [{ path: 'a.txt' }, { path: 'both.txt' }, { path: 'gone.txt' }]],
+    ['unstaged', [{ path: 'b.txt' }, { path: 'both.txt' }, { path: '中文 文件.md' }]],
+    ['untracked', [{ path: 'c.txt' }]],
+    ['ignored', [{ path: 'node_modules/x' }]],
+  ]
+  /* 调用方(moreMenu)只传四组 tracked；ignored 组根本不进这个入参。 */
+  const tracked = groups.slice(0, 4)
+  assert.deepEqual(api.pendingAddPathsOf(tracked, new Set()),
+    ['both.txt', 'a.txt', 'gone.txt', 'b.txt', '中文 文件.md', 'c.txt'],
+    'four tracked groups in order, duplicate paths dropped once')
+  assert.deepEqual(api.pendingAddPathsOf(tracked, new Set(['both.txt', 'c.txt'])),
+    ['a.txt', 'gone.txt', 'b.txt', '中文 文件.md'], 'paths already pending are excluded from the count')
+  assert.deepEqual(api.pendingAddPathsOf(tracked, new Set(['both.txt', 'a.txt', 'gone.txt', 'b.txt', '中文 文件.md', 'c.txt'])), [],
+    'everything pending yields no menu entry')
+  assert.deepEqual(api.pendingAddPathsOf([], new Set()), [], 'empty groups yield no paths')
+  assert.deepEqual(api.pendingAddPathsOf([['staged', null], ['unstaged', [null, 3, { path: 'ok.txt' }]]], new Set()),
+    ['ok.txt'], 'bad pair/entry shapes degrade without throwing')
+  assert.deepEqual(api.pendingAddPathsOf(tracked, undefined),
+    ['both.txt', 'a.txt', 'gone.txt', 'b.txt', '中文 文件.md', 'c.txt'], 'undefined pending set is a no-op')
+  /* 与可见列表互补：菜单要添加的 = 四组里仍显示在变更列表里的路径。 */
+  assert.deepEqual(api.pendingAddPathsOf(tracked, new Set(['both.txt'])),
+    api.visibleFlatRowsOf(tracked, new Set(['both.txt'])).map((row) => row.item.path).filter((p, i, all) => all.indexOf(p) === i),
+    'the menu count matches the rows still visible after pending filtering')
+  assert.match(client, /\['conflicted', summary\.changes\.conflicted\], \['staged', summary\.changes\.staged\],\s*\n\s*\['unstaged', summary\.changes\.unstaged\], \['untracked', summary\.changes\.untracked\]/,
+    'moreMenu passes exactly the four tracked groups (ignored excluded)')
+
+  /* ---- D2: 指纹稳定、字段逐一变化、机制字段排除 ---- */
+  const summaryOf = (over) => Object.assign({
+    repoRoot: '/r', cwd: '/r', head: 'h1', branch: 'main', detached: false, upstream: 'origin/main',
+    ahead: 0, behind: 0, origin: 'repo', operation: '', stashCount: 0, statsDeferred: true,
+    ignoredTruncated: false, worktrees: [{ path: '/r' }],
+    changes: {
+      conflicted: [], staged: [{ path: 'a.txt', index: 'M', worktree: ' ', additions: 2, deletions: 0, binary: false }],
+      unstaged: [{ path: 'b.txt', index: ' ', worktree: 'M', additions: 1, deletions: 3, binary: false }],
+      untracked: [], ignored: [],
+    },
+  }, over)
+  const base = summaryOf()
+  const fp = api.summaryFingerprintOf(base)
+  assert.ok(typeof fp === 'string' && fp.length > 20, 'a real summary yields a usable fingerprint')
+  assert.equal(api.summaryFingerprintOf(summaryOf()), fp, 'the same state yields the same fingerprint')
+  assert.equal(api.summaryFingerprintOf(summaryOf({ statsDeferred: false, ignoredTruncated: true, worktrees: [] })), fp,
+    'mechanism fields never count as a repository change (applyStats may leave statsDeferred true)')
+  const reordered = summaryOf({ changes: Object.assign({}, base.changes, {
+    staged: base.changes.staged.slice(), unstaged: base.changes.unstaged.slice().reverse(),
+  }) })
+  reordered.changes.unstaged = [{ path: 'b.txt', index: ' ', worktree: 'M', additions: 1, deletions: 3, binary: false }]
+  assert.equal(api.summaryFingerprintOf(reordered), fp, 'git output order must not produce a false change')
+  for (const over of [
+    { head: 'h2' }, { branch: 'dev' }, { ahead: 1 }, { behind: 2 }, { operation: 'merge' },
+    { stashCount: 1 }, { upstream: 'origin/dev' }, { detached: true }, { origin: 'other' },
+  ]) assert.notEqual(api.summaryFingerprintOf(summaryOf(over)), fp, 'a changed ' + Object.keys(over)[0] + ' moves the fingerprint')
+  const changed = summaryOf()
+  changed.changes = Object.assign({}, base.changes, { untracked: [{ path: 'new.txt', index: '?', worktree: '?', additions: 4, deletions: 0, binary: false }] })
+  assert.notEqual(api.summaryFingerprintOf(changed), fp, 'an outside new file moves the fingerprint')
+  const statsChanged = summaryOf()
+  statsChanged.changes = Object.assign({}, base.changes, { staged: [{ path: 'a.txt', index: 'M', worktree: ' ', additions: 9, deletions: 0, binary: false }] })
+  assert.notEqual(api.summaryFingerprintOf(statsChanged), fp, 'an outside edit (numstat) moves the fingerprint')
+  const committed = summaryOf({ head: 'h2' })
+  committed.changes = Object.assign({}, base.changes, { staged: [], unstaged: [] })
+  assert.notEqual(api.summaryFingerprintOf(committed), fp, 'an outside commit moves the fingerprint')
+  assert.equal(api.summaryFingerprintOf(null), '', 'a null summary degrades')
+  assert.equal(api.summaryFingerprintOf({ changes: null }), '', 'a missing changes object degrades')
+  assert.equal(api.summaryFingerprintOf({ changes: { staged: 'nope' } }), '||||||||||#',
+    'a non-array group is skipped without throwing')
+
+  /* ---- D3: 陈旧标记清理，与 pendingRowsOf 的兜底行互补 ---- */
+  assert.deepEqual(api.pendingStaleOf(groups, new Set(['a.txt', 'gone-in-git.txt', 'c.txt', '中文 文件.md'])),
+    ['gone-in-git.txt'], 'only paths absent from all five groups are stale')
+  assert.deepEqual(api.pendingStaleOf(groups, new Set(['node_modules/x'])), [],
+    'an ignored-but-marked path is NOT stale (v0.37.9 ignoredPaths semantics)')
+  assert.deepEqual(api.pendingStaleOf(groups, new Set(['a.txt', 'b.txt'])), [], 'live marks survive')
+  assert.deepEqual(api.pendingStaleOf(groups, new Set(['gone-in-git.txt', undefined, null, 3])), ['gone-in-git.txt'],
+    'bad localStorage marks degrade: only strings reach removePendingMany / PENDING_KEY')
+  assert.deepEqual(api.pendingStaleOf(groups, undefined), [], 'undefined pending set degrades')
+  assert.deepEqual(api.pendingStaleOf([['staged', null]], new Set(['x'])), ['x'], 'bad group shapes degrade')
+  assert.deepEqual(api.pendingRowsOf(groups, new Set(['gone-in-git.txt'])),
+    [{ key: 'pending', item: { path: 'gone-in-git.txt' } }], 'the stale path is exactly the ghost row pendingRowsOf would render')
+
+  /* ---- 接线契约（D1/D2/D3/D4/D5） ---- */
+  const menu = client.slice(client.indexOf('const moreMenu = (event)'), client.indexOf('const moreMenu = (event)') + 1800)
+  assert.match(menu, /const pendAddPaths = pendingAddPathsOf\(pendAddGroups, pendingPaths\)/, 'the menu derives its paths from the pure function')
+  assert.match(client, /pendAddPaths\.length > 0 \? \{ id: 'pend-all'[^}]*label: fill\(t\('menu\.pendAddN'\), \{ n: pendAddPaths\.length \}\), run: \(\) => \{ for \(const path of pendAddPaths\) togglePending\(path, true\) \} \}/,
+    'the label N and the run() loop consume the very same array')
+  assert.doesNotMatch(client, /n: allChangePaths\.length/, 'the old unfiltered count is gone')
+  assert.match(client, /const CHANGES_POLL_MS = 12000/, 'the quiet poll has its own constant')
+  assert.doesNotMatch(client, /AUTO_REFRESH_MS/, 'the old unconditional poll constant stays gone')
+  const pollStart = client.indexOf('/* 「变更」Tab 的无感自动刷新')
+  const poll = client.slice(client.indexOf('useEffect(() =>', pollStart), pollStart + 2600)
+  /* 不变量 12：依赖数组引用的 removePendingMany 必须先声明。 */
+  assert.ok(client.indexOf('const removePendingMany = useCallback') < pollStart,
+    'the poll effect is declared after removePendingMany (no TDZ in the dependency array)')
+  assert.match(poll, /props\.visible !== true \|\| layout\.activeTab !== 'changes' \|\| repoRoot === null/, 'three gates on the poll effect')
+  assert.match(poll, /\}, CHANGES_POLL_MS\)/, 'the interval rides the new constant')
+  assert.match(poll, /\}, \[props\.visible, layout\.activeTab, repoRoot, loadSummary, removePendingMany\]\)/,
+    'pendingPaths is NOT a dependency (the timer must not be rebuilt on every mark)')
+  assert.match(poll, /const data = await loadSummary\(null, \{ quiet: true \}\)/, 'the poll uses quiet mode')
+  assert.match(poll, /const stale = pendingStaleOf\(groups, pendingPathsRef\.current\)/, 'the poll reads the live pending set through a ref')
+  assert.match(poll, /if \(stale\.length > 0\) removePendingMany\(stale\)/, 'stale marks are cleaned through the existing write path')
+  assert.doesNotMatch(poll, /guard\(|trace: true|fetchRemote|loadBranches|loadCommits/, 'no busy badge, trace, network or history reload in the poll')
+  assert.match(client, /const pendingPathsRef = useRef\(pendingPaths\)/, 'the pending ref exists')
+  assert.match(client, /pendingPathsRef\.current = pendingPaths/, 'the ref is synced during render')
+  assert.match(client, /const quiet = opts !== null && typeof opts === 'object' && opts\.quiet === true/, 'loadSummary has an explicit quiet flag')
+  assert.match(client, /const phase = quiet === true \? null : \(typeof onPhase === 'function' \? onPhase : null\)/, 'quiet mode never touches the load trace')
+  assert.match(client, /if \(lastStatsRef\.current === null && data\.statsDeferred === true && quiet !== true\)/, 'the skeleton frame still paints on a cold first load')
+  assert.match(client, /if \(quiet === true && before !== '' && summaryFingerprintOf\(merged\) === before\) return null/, 'the deferred path has the fingerprint gate')
+  assert.match(client, /if \(quiet === true && before !== '' && summaryFingerprintOf\(data\) === before\) return null/, 'the non-deferred path has the same gate')
+  assert.match(client, /loadSummary\(phase\)/, 'the normal refresh still calls loadSummary unchanged')
+  /* 既有 45fcd53 的三层修复不能被 quiet 模式破坏。 */
+  assert.match(client, /const statsDeferred = props\.statsDeferred === true/)
+  assert.match(client, /statsDeferred !== true && item\.additions === 0/)
+  assert.match(client, /const merged = applyStats\(data, statsPayload\)/)
+})
+
+test('路径相对当前工程 + 只展示当前工作区的变更（v0.38.5）', () => {
+  /* 用户要求：一个 git 下多个工程时，路径只相对当前工程算；其它工程的
+     变更文件根本不展示。规则抽成纯函数，直驱拿真实返回值（既有惯例）。 */
+  const pathCore = client.slice(client.indexOf('/* ---- project path core'), client.indexOf('/* ---- end project path core'))
+  assert.ok(pathCore.length > 200, 'the project path core must exist as a sliceable block')
+  const api = new Function(pathCore + '\nreturn { projectPrefixOf, projectDirOf, projectVisibleOf }')()
+  const root = '/repo'
+  const cwd = '/repo/a/b/test_project1'
+  const p = api.projectPrefixOf(cwd, root)
+  assert.equal(p, 'a/b/test_project1/', 'the project prefix is cwd relative to the repo root')
+
+  /* req/1 / req/2：用户原例逐字复现。 */
+  assert.equal(api.projectDirOf('a/b/test_project1/folder1/a.txt', p), 'folder1', 'a nested file shows only the project-relative directory')
+  assert.equal(api.projectDirOf('a/b/test_project1/b.txt', p), '', 'a file at the project root shows an empty path')
+  assert.equal(api.projectDirOf('a/b/test_project1/folder1/sub/c.txt', p), 'folder1/sub', 'deeper directories keep their remaining segments')
+  assert.equal(api.projectDirOf('other/z.txt', p), 'other', 'a path outside the project keeps its original directory (pending area only)')
+
+  /* req/4：过滤集合。 */
+  assert.equal(api.projectVisibleOf('a/b/test_project1/folder1/a.txt', p), true)
+  assert.equal(api.projectVisibleOf('other/z.txt', p), false, 'files of another project are not displayed in the change list')
+  assert.equal(api.projectVisibleOf('other/z.txt', ''), true, 'no project prefix (cwd === repo root) keeps the old behaviour')
+  assert.equal(api.projectVisibleOf(null, p), false, 'non-string paths are not visible')
+
+  /* 前缀口径的边界：cwd 即仓库根、非子目录、/x/ab 分隔符边界、空值。 */
+  assert.equal(api.projectPrefixOf(root, root), '', 'cwd at the repo root yields an empty prefix')
+  assert.equal(api.projectPrefixOf('/elsewhere/project', root), '', 'a cwd outside the repo yields an empty prefix')
+  assert.equal(api.projectPrefixOf('/x/ab', '/x/a'), '', 'a sibling-looking path is not treated as a subdirectory')
+  assert.equal(api.projectPrefixOf('/repo/a/b/test_project1/', root), 'a/b/test_project1/', 'a trailing slash in cwd is normalised')
+  assert.equal(api.projectPrefixOf(null, root), '', 'a null cwd yields an empty prefix')
+  assert.equal(api.projectPrefixOf(cwd, null), '', 'a null repoRoot yields an empty prefix')
+  assert.equal(api.projectDirOf('src/host/a.js', ''), 'src/host', 'an empty prefix falls back to the git-relative directory')
+  assert.equal(api.projectDirOf('dist/', p), '', 'an ignored directory shows no path')
+  assert.equal(api.projectDirOf(null, p), '', 'a non-string path shows no path')
+
+  /* 同一条过滤规则同时驱动列表与头部计数，待提交区不受影响。 */
+  const dedup = new Function(pendingCore + '\nreturn { visibleFlatRowsOf, visibleChangeCountOf, pendingRowsOf }')()
+  const groups = [
+    ['conflicted', []],
+    ['staged', [{ path: 'a/b/test_project1/folder1/a.txt' }, { path: 'other/z.txt' }]],
+    ['unstaged', [{ path: 'a/b/test_project1/b.txt' }]],
+    ['untracked', [{ path: 'a/b/test_project1/folder1/sub/c.txt' }]],
+    ['ignored', []],
+  ]
+  const rows = dedup.visibleFlatRowsOf(groups, new Set(), p)
+  assert.deepEqual(rows.map((row) => row.item.path), [
+    'a/b/test_project1/folder1/a.txt', 'a/b/test_project1/b.txt', 'a/b/test_project1/folder1/sub/c.txt',
+  ], 'the flat list drops the other project\'s file')
+  assert.equal(dedup.visibleChangeCountOf([groups[0][1], groups[1][1], groups[2][1], groups[3][1]], new Set(), p), 3,
+    'the header count matches the filtered list')
+  assert.equal(dedup.visibleChangeCountOf([groups[0][1], groups[1][1], groups[2][1], groups[3][1]], new Set()), 4,
+    'no prefix keeps the old count')
+  assert.deepEqual(dedup.pendingRowsOf(groups, new Set(['other/z.txt'])).map((row) => row.item.path), ['other/z.txt'],
+    'the pending area still carries a user-marked path regardless of the project prefix')
+
+  /* 接线：两区同源、memo 比较项、顶层 useMemo、依赖数组、既有尺寸体系。 */
+  assert.match(client, /projectDirOf\(item\.path, props\.projectPrefix\)/, 'ChangeRow renders the project-relative directory')
+  assert.match(client, /prev\.projectPrefix === next\.projectPrefix/, 'the memo comparator reacts to a project switch')
+  assert.match(client, /const projectPrefix = useMemo\(\(\) => projectPrefixOf\(/, 'the prefix is computed once at the top of both components')
+  assert.match(client, /projectPrefix: projectPrefix/, 'both row constructors pass the same prefix')
+  assert.match(client, /visibleChangeCountOf\(\[conflicted, staged, unstaged, untracked\], props\.pendingPaths, projectPrefix\)/, 'the header count uses the same filter')
+  assert.match(client, /visibleFlatRowsOf\(\[\['conflicted', conflicted\][\s\S]{0,260}props\.pendingPaths, prefix\)/, 'the flat list uses the same filter')
+  assert.match(client, /props\.ugitFlat, props\.cwd, props\.base, projectPrefix, props\.pendingPaths/, 'the changeItems useMemo depends on the prefix')
+  assert.match(client, /projectVisibleOf\(entry\.path, projectPrefix\)\) alive\.add\('conflicted:'/, 'refresh cleanup drops invisible rows')
+  assert.match(client, /projectVisibleOf\(entry\.path, projectPrefix\)\) next\.add\('staged:'/, 'Ctrl+A skips invisible rows')
+  assert.match(client, /'columns:changes': \{ px: 290 \}/, 'the default changes-pane width is unchanged')
+  assert.match(client, /'columns:changes': \{ min: 200, max: 640 \}/, 'the drag range is unchanged')
+  assert.match(client, /'\.dig-stat-add\{color:var\(--dsw-alias-state-success-primary\);flex:none;/, 'the line-count badges never shrink')
+  /* 文档与代码的路径契约（README/EN 与实现一致，防漂移）。 */
+  assert.match(read('README.md'), /相对当前工程的短路径/, 'README describes the project-relative path')
+  assert.match(read('README_EN.md'), /short path relative to the current project/, 'README_EN describes the project-relative path')
+  assert.match(read('README.md'), /只展示当前工程目录内的变更/, 'README states the project-scoped filter')
+  assert.match(read('README_EN.md'), /only changes inside the current project directory are listed/, 'README_EN states the project-scoped filter')
+})
+
+test('提交信息草稿按当前工作区自动保存（v0.38.6）', () => {
+  /* 用户要求：切到其它 Tab 再切回来，输入框的信息不能丢。根因是
+     UgitBody 只渲染 activeTab 的候选列，历史 Tab 时 ChangesPanel 卸载、
+     useState('') 的草稿丢失；现在挂载时从 localStorage 按 cwd 恢复。 */
+  const core = client.slice(client.indexOf('/* ---- commit draft core'), client.indexOf('/* ---- end commit draft core'))
+  assert.ok(core.length > 200, 'the commit draft core must exist as a sliceable block')
+  const store = new Map()
+  const io = {
+    getItem: (key) => store.has(key) ? store.get(key) : null,
+    setItem: (key, value) => store.set(key, value),
+  }
+  const api = new Function('localStorage', core + '\nreturn { readCommitDraftMap, writeCommitDraftMap, commitDraftOf, saveCommitDraft, clearCommitDraft, COMMIT_DRAFT_KEY }')(io)
+  assert.equal(api.COMMIT_DRAFT_KEY, 'dsh-ide-git.commitDraft.v1', 'a new dedicated localStorage key carries the draft')
+  assert.equal(api.commitDraftOf('/ws'), '', 'an empty store yields an empty draft')
+  api.saveCommitDraft('/ws', 'hello')
+  assert.equal(api.commitDraftOf('/ws'), 'hello', 'the draft survives a remount through localStorage')
+  api.saveCommitDraft('/ws2', 'other')
+  assert.equal(api.commitDraftOf('/ws'), 'hello', 'different workspaces do not share a draft')
+  assert.equal(api.commitDraftOf('/ws2'), 'other')
+  api.saveCommitDraft('/ws', '')
+  assert.equal(api.commitDraftOf('/ws'), '', 'an empty draft removes the key instead of storing an empty string')
+  assert.equal(api.commitDraftOf('/ws2'), 'other', 'clearing one workspace leaves the others')
+  api.clearCommitDraft('/ws2')
+  assert.equal(api.commitDraftOf('/ws2'), '', 'the submit-success path clears only that workspace')
+  assert.deepEqual(api.readCommitDraftMap(), {}, 'the map is empty after clearing')
+  api.saveCommitDraft(undefined, 'x')
+  api.saveCommitDraft('', 'y')
+  api.saveCommitDraft('/ws', undefined)
+  assert.deepEqual(api.readCommitDraftMap(), {}, 'a non-string cwd or text is never written')
+  for (const raw of ['{bad json', 'null', '[1,2]', '42']) {
+    store.set(api.COMMIT_DRAFT_KEY, raw)
+    assert.deepEqual(api.readCommitDraftMap(), {}, 'untrusted storage degrades to an empty map: ' + raw)
+  }
+  store.set(api.COMMIT_DRAFT_KEY, JSON.stringify({ a: 1, b: 'ok', c: 'x'.repeat(30000) }))
+  assert.deepEqual(api.readCommitDraftMap(), { b: 'ok', c: 'x'.repeat(20000) }, 'non-string values are dropped and long text is capped')
+  api.writeCommitDraftMap({ '/ws': 'manual' })
+  assert.equal(api.commitDraftOf('/ws'), 'manual', 'the whole-map writer round-trips')
+
+  /* 接线：懒初值恢复 + updateMessage 统一所有入口 + cwd effect + 成功清草稿。 */
+  assert.match(client, /const \[message, setMessage\] = useState\(\(\) => commitDraftOf\(props\.cwd\)\)/,
+    'the message state restores the draft on mount')
+  assert.match(client, /const updateMessage = useCallback\(\(text\) => \{\s*\n\s*setMessage\(text\)\s*\n\s*saveCommitDraft\(props\.cwd, text\)/,
+    'every text update writes the draft back to the current workspace')
+  assert.ok(client.indexOf('const updateMessage = useCallback') < client.indexOf('const aiRun = async'),
+    'updateMessage is declared before aiRun (no TDZ in a hook-era closure, invariant 12)')
+  assert.match(client, /useEffect\(\(\) => \{ setMessage\(commitDraftOf\(props\.cwd\)\) \}, \[props\.cwd\]\)/,
+    'switching the workspace restores its own draft')
+  assert.equal((client.match(/updateMessage\(/g) || []).length, 4,
+    'the four callers: aiRun, two onChange handlers and aiUndo')
+  assert.match(client, /setMessage\(\(current\) => \{\s*\n\s*const next = current === draft \? '' : current\s*\n\s*saveCommitDraft\(props\.cwd, next\)/,
+    'a successful submit clears the persisted draft with the functional guard intact')
+  assert.doesNotMatch(client, /onChange: \(event\) => setMessage\(event\.target\.value\)/, 'no bare onChange setter remains')
+  assert.doesNotMatch(client, /setMessage\(aiUndo\)|setMessage\(typeof data\.message/, 'no bare AI setter remains')
+  assert.match(client, /'columns:changes': \{ px: 290 \}/, 'the default changes-pane width is unchanged')
+  assert.equal((client.match(/'title': '/g) || []).length, 21, 'all 21 dictionaries are intact')
+  /* 文档契约防漂移：两份 README 都描述草稿按工作区保存与提交成功后清空。 */
+  assert.match(read('README.md'), /提交信息草稿/, 'README documents the commit draft')
+  assert.match(read('README.md'), /dsh-ide-git\.commitDraft\.v1/, 'README names the draft storage key')
+  assert.match(read('README_EN.md'), /Unsubmitted text in the commit box is saved per current workspace/, 'README_EN documents the commit draft')
+  assert.match(read('README_EN.md'), /dsh-ide-git\.commitDraft\.v1/, 'README_EN names the draft storage key')
 })

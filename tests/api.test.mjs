@@ -293,6 +293,64 @@ test('diff renders untracked files as a new-file patch and fences --no-index esc
   assert.equal(absEscape.body.error.code, 'bad-request')
   const relEscape = await call('diff', { cwd: repo, path: '../../../etc/passwd', untracked: true })
   assert.equal(relEscape.body.ok, false)
+  /* 验收组第二条:控制字符必须在校验层被拒绝,否则 spawn 抛
+     ERR_INVALID_ARG_VALUE,runGit 报成 git-missing / 500 且回显绝对路径。 */
+  const nul = await call('diff', { cwd: repo, path: 'a\u0000b', untracked: true })
+  assert.equal(nul.status, 400)
+  assert.equal(nul.body.ok, false)
+  assert.equal(nul.body.error.code, 'bad-request')
+  assert.equal(nul.body.error.message, 'path contains invalid characters')
+  const control = await call('diff', { cwd: repo, path: 'a\u0001b', untracked: true })
+  assert.equal(control.body.error.code, 'bad-request', 'other control characters are refused the same way')
+  /* 普通分支走同一个 requireRelativePath:不能只修 --no-index 那一侧。 */
+  const plain = await call('diff', { cwd: repo, path: 'a\u0000b' })
+  assert.equal(plain.status, 400)
+  assert.equal(plain.body.error.code, 'bad-request')
+})
+
+test('diff seed pairs new files with the right patch channel (v0.38.3)', async () => {
+  /* 客户端把「行所在区域」当 git 状态组时，新建文件拿到 staged:false,
+     untracked:false 的 seed，宿主返回空 patch（用户看到的空白 diff）。
+     这里用真仓库确证三组 seed 与宿主通道的配对，diffSeedOf 的解析由
+     tests/smoke.mjs 直驱纯函数钉住。 */
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-ide-git-seed-'))
+  const run = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' })
+  try {
+    run('init', '-q', '-b', 'main')
+    run('config', 'user.name', 'Check')
+    run('config', 'user.email', 'check@example.com')
+    writeFileSync(join(dir, 'tracked.txt'), 'base\n')
+    run('add', '-A')
+    run('commit', '-q', '-m', 'first')
+    writeFileSync(join(dir, 'tracked.txt'), 'base\nfixed\n')   // 存量修复
+    writeFileSync(join(dir, 'untracked.txt'), 'brand new\n')   // 新建未跟踪
+    writeFileSync(join(dir, 'staged.txt'), 'staged new\n')     // 新建已暂存
+    run('add', 'staged.txt')
+
+    /* 改前 seed（两个 false）：新增空白，存量修复正常 —— 逐字复现现象。 */
+    const brokenUntracked = await call('diff', { cwd: dir, path: 'untracked.txt' })
+    assert.equal(brokenUntracked.body.data.patch, '', 'a plain git diff has no patch for an untracked file')
+    const brokenStaged = await call('diff', { cwd: dir, path: 'staged.txt' })
+    assert.equal(brokenStaged.body.data.patch, '', 'a plain git diff has no patch for a staged new file either')
+    const baseline = await call('diff', { cwd: dir, path: 'tracked.txt' })
+    assert.match(baseline.body.data.patch, /\+fixed/, 'the modified tracked file keeps its working-tree patch')
+
+    /* 修复后的 seed：untracked:true 走 --no-index，staged:true 走 --cached。 */
+    const untracked = await call('diff', { cwd: dir, path: 'untracked.txt', untracked: true })
+    assert.equal(untracked.status, 200)
+    assert.match(untracked.body.data.patch, /new file mode/)
+    assert.match(untracked.body.data.patch, /^\+brand new$/m)
+    assert.match(untracked.body.data.patch, /^\+\+\+ b\/untracked\.txt$/m, 'header is repository-relative')
+    assert.equal(untracked.body.data.patch.includes(dir), false, 'the absolute repo path never leaks into the header')
+    const staged = await call('diff', { cwd: dir, path: 'staged.txt', staged: true })
+    assert.equal(staged.status, 200)
+    assert.match(staged.body.data.patch, /new file mode/)
+    assert.match(staged.body.data.patch, /^\+staged new$/m)
+    const stillFixed = await call('diff', { cwd: dir, path: 'tracked.txt', staged: false, untracked: false })
+    assert.match(stillFixed.body.data.patch, /\+fixed/, 'the modified file is unchanged by the seed fix')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a non-ASCII file keeps its literal path in the patch header (issue #31)', async () => {
@@ -1124,7 +1182,8 @@ test('commit-message: the user prompt is appended as data and capped', async () 
   const text = seen[0].messages[0].content[0].text
   assert.ok(text.includes('A'.repeat(2000)), 'the prompt is appended to the user message')
   assert.ok(!text.includes('A'.repeat(2001)), 'the prompt is capped at the documented limit')
-  assert.match(seen[0].system, /commit messages/, 'the built-in rules stay in the system prompt')
+  assert.match(seen[0].system, /你写 git 提交信息/, 'the built-in rules stay in the system prompt (Chinese baseline)')
+  assert.match(seen[0].system, /简体中文/, 'Simplified Chinese is required regardless of the UI locale')
 })
 
 /* A workspace can hold several sibling repositories, so the session cwd is not
@@ -1433,6 +1492,61 @@ test('commit-message: a lock file is not a describable change, and says so', asy
   assert.equal(result.body.error.code, 'only-ignored-changes')
   assert.match(result.body.error.message, /lock files or binary/)
   rmSync(lockRepo, { recursive: true, force: true })
+})
+
+test('commit-message: Chinese baseline, change overview and three diff sections reach the model (v0.38.0)', async () => {
+  /* Three real change kinds at once: a staged edit, a further UNSTAGED edit to
+     the same file, and a brand-new untracked file. Before v0.38.0 the model saw
+     only the merged git diff (two `diff --git` blocks with no labels) and never
+     saw the new file at all. */
+  const inputRepo = mkdtempSync(join(tmpdir(), 'dsh-ide-git-input-'))
+  const inputGit = (...args) => execFileSync('git', args, { cwd: inputRepo, encoding: 'utf8' })
+  inputGit('init', '-q', '-b', 'main')
+  inputGit('config', 'user.email', 't@example.com')
+  inputGit('config', 'user.name', 't')
+  inputGit('config', 'core.autocrlf', 'false')
+  writeFileSync(join(inputRepo, 'notes.txt'), 'base\n')
+  inputGit('add', 'notes.txt')
+  inputGit('commit', '-qm', 'init')
+  writeFileSync(join(inputRepo, 'notes.txt'), 'base\nstaged line\n')
+  inputGit('add', 'notes.txt')
+  writeFileSync(join(inputRepo, 'notes.txt'), 'base\nstaged line\nunstaged line\n')
+  writeFileSync(join(inputRepo, 'brand-new.txt'), 'brand new content\n')
+  const seen = []
+  const llm = fakeLlm([{ type: 'text-delta', index: 0, text: 'feat: 新增说明与文件' }, { type: 'finish', reason: { kind: 'stop' } }], seen)
+  const result = await withServices(llm, fakeSessions({ provider: 'deepseek-official', model: 'deepseek-flash' }), (call) => call('commit-message', { cwd: inputRepo, sessionId: 'sess-1' }))
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.equal(seen.length, 1)
+  const system = seen[0].system
+  const text = seen[0].messages[0].content[0].text
+  /* D1: the Chinese baseline does not depend on any locale field. */
+  assert.match(system, /简体中文/, 'Chinese is a hard baseline')
+  assert.match(system, /只有当用户附加要求里明确指定了另一种语言时才按它写/, 'explicit override is a narrow opt-out')
+  assert.doesNotMatch(system, /Write the commit message in/, 'no English language instruction remains')
+  assert.match(text, /请根据以下变更写提交信息/, 'the user skeleton is Chinese')
+  /* D2: the structured overview comes from summary(), not the request payload. */
+  assert.match(text, /# 变更概览/, 'the model sees a change overview')
+  assert.match(text, /当前分支: main/, 'the branch is reported')
+  assert.match(text, /已暂存: 1 个文件/, 'staged count is reported')
+  assert.match(text, /未暂存: 1 个文件/, 'unstaged count is reported')
+  assert.match(text, /未跟踪: 1 个文件/, 'untracked count is reported')
+  assert.match(text, /notes\.txt/, 'changed paths are listed')
+  assert.match(text, /brand-new\.txt/, 'new paths are listed')
+  /* D2: three labelled sections, with the untracked file's actual content. */
+  assert.match(text, /## 已暂存的变更（本次提交的内容）/, 'staged section is labelled')
+  assert.match(text, /## 未暂存的变更（仅供参考，不要写进提交信息）/, 'unstaged section is labelled')
+  assert.match(text, /## 新增的未跟踪文件（本次未暂存，仅供了解新增了什么）/, 'untracked section is labelled')
+  assert.match(text, /brand new content/, 'the untracked file content reaches the model')
+  assert.ok(text.indexOf('## 已暂存的变更') < text.indexOf('## 未暂存的变更'), 'staged comes first')
+  assert.ok(text.indexOf('## 未暂存的变更') < text.indexOf('## 新增的未跟踪文件'), 'untracked comes last')
+  assert.ok(text.indexOf('## 已暂存的变更') < text.indexOf('+staged line'), 'staged diff sits in its section')
+  assert.ok(text.indexOf('+unstaged line') > text.indexOf('## 未暂存的变更'), 'unstaged diff sits in its section')
+  /* The response's top-level input fields keep their shape. */
+  assert.equal(typeof result.body.data.input.files, 'number')
+  assert.equal(typeof result.body.data.input.bytes, 'number')
+  assert.equal(typeof result.body.data.input.truncated, 'boolean')
+  assert.equal(typeof result.body.data.input.upstreamTruncated, 'boolean')
+  rmSync(inputRepo, { recursive: true, force: true })
 })
 
 /* ============================== repos discovery cache ==============================
