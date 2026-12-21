@@ -514,6 +514,7 @@ window.__ModuleLoader__.load({
       'prompt.newTag': '新标签名',
       'prompt.fromHead': '当前 HEAD',
       'error.dismiss': '关闭',
+      'error.emptyPending': '待提交中没有文件，请将需要提交的文件增加到待提交列表',
       'error.pushRejected': '推送被拒绝：远程分支上有你本地没有的提交。请先「同步」（拉取并推送），或拉取合并后再推送。',
       'error.pullDiverged': '本地和远程各有新提交，无法快进。请用「拉取」合并，或改用「拉取(变基)」。',
       'error.pullConflict': '拉取时发生冲突：请在「变更」里解决冲突文件并提交，然后继续。',
@@ -980,6 +981,7 @@ window.__ModuleLoader__.load({
       'prompt.newTag': 'New tag name',
       'prompt.fromHead': 'current HEAD',
       'error.dismiss': 'Dismiss',
+      'error.emptyPending': 'No files in the pending list. Add the files you want to commit to the pending list first.',
       'error.pushRejected': 'Push rejected: the remote branch has commits you do not have. Sync (pull and push), or pull (merge) and push again.',
       'error.pullDiverged': 'Local and remote have both moved, so a fast-forward is impossible. Pull with merge, or use Pull (Rebase).',
       'error.pullConflict': 'Pull stopped on conflicts: resolve the conflicted files under Changes, then commit.',
@@ -1454,6 +1456,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': '新標籤名',
         'prompt.fromHead': '當前 HEAD',
         'error.dismiss': '關閉',
+        'error.emptyPending': '待提交區沒有檔案，請將要提交的檔案加入待提交清單',
         'error.pushRejected': '推送被拒絕:遠端分支有啲你本地冇嘅提交。請先同步(拉取並推送),或者拉取合併之後再推送。',
         'error.pullDiverged': '本地同遠端各有新提交,唔可以快進。請用「拉取」合併,或者改用「拉取(變基)」。',
         'error.pullConflict': '拉取時有衝突:喺「變更」入面解決衝突檔案並提交,然後繼續。',
@@ -1920,6 +1923,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': '新標籤名稱',
         'prompt.fromHead': '目前 HEAD',
         'error.dismiss': '關閉',
+        'error.emptyPending': '待提交區沒有檔案，請將要提交的檔案加入待提交清單',
         'error.pushRejected': '推送被拒絕：遠端分支上有你本機沒有的提交。請先同步（拉取並推送），或拉取合併後再推送。',
         'error.pullDiverged': '本機與遠端各有新提交，無法快進。請用「拉取」合併，或改用「拉取（變基）」。',
         'error.pullConflict': '拉取時發生衝突：請在「變更」中解決衝突檔案並提交，然後繼續。',
@@ -2386,6 +2390,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': '新標籤名',
         'prompt.fromHead': '當前 HEAD',
         'error.dismiss': '關閉',
+        'error.emptyPending': '待提交區沒有檔案，請將要提交的檔案加入待提交清單',
         'error.pushRejected': '推送被拒絕:遠端分支有啲你本地冇嘅提交。請先同步(拉取並推送),或者拉取合併之後再推送。',
         'error.pullDiverged': '本地同遠端各有新提交,唔可以快進。請用「拉取」合併,或者改用「拉取(變基)」。',
         'error.pullConflict': '拉取時有衝突:喺「變更」入面解決衝突檔案並提交,然後繼續。',
@@ -2852,6 +2857,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': '新しいタグ名',
         'prompt.fromHead': '現在の HEAD',
         'error.dismiss': '閉じる',
+        'error.emptyPending': 'コミット予定にファイルがありません。コミットするファイルをコミット予定に追加してください',
         'error.pushRejected': 'プッシュが拒否されました：リモートブランチにローカルにないコミットがあります。先に同期（プルしてプッシュ）するか、プル（マージ）してから再プッシュしてください。',
         'error.pullDiverged': 'ローカルとリモートの両方に新しいコミットがあり、fast-forward できません。「プル」（マージ）または「プル（リベース）」を使ってください。',
         'error.pullConflict': 'プルで競合が発生しました。「変更」で競合ファイルを解決してコミットしてから続行してください。',
@@ -3318,6 +3324,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': '새 태그 이름',
         'prompt.fromHead': '현재 HEAD',
         'error.dismiss': '닫기',
+        'error.emptyPending': '커밋 예정에 파일이 없습니다. 커밋할 파일을 커밋 예정 목록에 추가하세요',
         'error.pushRejected': '푸시가 거부되었습니다: 원격 브랜치에 로컬에 없는 커밋이 있습니다. 먼저 동기화(풀 후 푸시)하거나 풀(병합)한 뒤 다시 푸시하세요.',
         'error.pullDiverged': '로컬과 원격에 각각 새 커밋이 있어 fast-forward할 수 없습니다. 풀(병합) 또는 풀(리베이스)을 사용하세요.',
         'error.pullConflict': '풀 중 충돌이 발생했습니다. "변경"에서 충돌 파일을 해결하고 커밋한 뒤 계속하세요.',
@@ -3784,6 +3791,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Name des neuen Tags',
         'prompt.fromHead': 'aktuelles HEAD',
         'error.dismiss': 'Schließen',
+        'error.emptyPending': 'Keine Dateien in der Commit-Liste. Fügen Sie die zu committenden Dateien zuerst zur Liste hinzu.',
         'error.pushRejected': 'Push abgelehnt: Der Remote-Branch enthält Commits, die lokal fehlen. Zuerst synchronisieren (Pull und Push) oder pullen (Merge) und dann erneut pushen.',
         'error.pullDiverged': 'Lokal und remote sind beide weitergezogen; ein Fast-Forward ist unmöglich. Mit Merge pullen oder Pull (Rebase) verwenden.',
         'error.pullConflict': 'Pull wurde wegen Konflikten gestoppt: Konfliktdateien unter „Änderungen“ auflösen, committen und dann fortfahren.',
@@ -4250,6 +4258,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Nom de la nouvelle étiquette',
         'prompt.fromHead': 'HEAD courant',
         'error.dismiss': 'Fermer',
+        'error.emptyPending': 'Aucun fichier dans la liste de validation. Ajoutez les fichiers à valider à cette liste.',
         'error.pushRejected': 'Push refusé : la branche distante contient des commits absents en local. Synchronisez (pull puis push) ou faites un pull (merge), puis poussez à nouveau.',
         'error.pullDiverged': 'Local et distant ont tous deux avancé ; le fast-forward est impossible. Faites un pull (merge) ou un pull (rebase).',
         'error.pullConflict': 'Le pull s\'est arrêté sur des conflits : résolvez les fichiers en conflit dans « Modifications », puis validez.',
@@ -4716,6 +4725,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Имя нового тега',
         'prompt.fromHead': 'текущий HEAD',
         'error.dismiss': 'Закрыть',
+        'error.emptyPending': 'В списке ожидающих коммита нет файлов. Сначала добавьте нужные файлы в этот список.',
         'error.pushRejected': 'Push отклонён: в удалённой ветке есть коммиты, которых нет локально. Сначала синхронизируйтесь (pull и push) или выполните pull (merge), затем повторите push.',
         'error.pullDiverged': 'Локальная и удалённая ветки разошлись; fast-forward невозможен. Используйте pull (merge) или pull (rebase).',
         'error.pullConflict': 'Pull остановился из-за конфликтов: разрешите конфликтные файлы в «Изменениях» и закоммитьте их.',
@@ -5182,6 +5192,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Nome da nova tag',
         'prompt.fromHead': 'HEAD atual',
         'error.dismiss': 'Fechar',
+        'error.emptyPending': 'Não há arquivos na lista de commit. Adicione primeiro os arquivos desejados à lista.',
         'error.pushRejected': 'Push rejeitado: o branch remoto tem commits que não existem localmente. Sincronize (pull e push) ou faça pull (merge) e envie novamente.',
         'error.pullDiverged': 'Local e remoto avançaram; o fast-forward é impossível. Use pull (merge) ou pull (rebase).',
         'error.pullConflict': 'O pull parou em conflitos: resolva os arquivos em conflito em "Alterações" e faça o commit.',
@@ -5648,6 +5659,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Nome del nuovo tag',
         'prompt.fromHead': 'HEAD corrente',
         'error.dismiss': 'Chiudi',
+        'error.emptyPending': 'Nessun file nella lista di commit. Aggiungi i file da committare alla lista.',
         'error.pushRejected': 'Push rifiutato: il branch remoto contiene commit assenti in locale. Sincronizza (pull e push) oppure esegui pull (merge) e riprova.',
         'error.pullDiverged': 'Locale e remoto sono avanzati entrambi; il fast-forward è impossibile. Usa pull (merge) o pull (rebase).',
         'error.pullConflict': 'Il pull si è fermato per conflitti: risolvi i file in conflitto in "Modifiche", poi esegui il commit.',
@@ -6114,6 +6126,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Naam van de nieuwe tag',
         'prompt.fromHead': 'huidige HEAD',
         'error.dismiss': 'Sluiten',
+        'error.emptyPending': 'Geen bestanden in de commitlijst. Voeg de te committen bestanden eerst toe aan deze lijst.',
         'error.pushRejected': 'Push geweigerd: de remote branch heeft commits die lokaal ontbreken. Synchroniseer (pull en push) of pull (merge) en push daarna opnieuw.',
         'error.pullDiverged': 'Lokaal en remote zijn beide verdergegaan; fast-forward is onmogelijk. Gebruik pull (merge) of pull (rebase).',
         'error.pullConflict': 'Pull stopte door conflicten: los de conflictbestanden op onder "Wijzigingen" en commit daarna.',
@@ -6580,6 +6593,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Nazwa nowego tagu',
         'prompt.fromHead': 'bieżący HEAD',
         'error.dismiss': 'Zamknij',
+        'error.emptyPending': 'Brak plików na liście do commitu. Najpierw dodaj wybrane pliki do tej listy.',
         'error.pushRejected': 'Push odrzucony: zdalna gałąź ma commity, których nie ma lokalnie. Najpierw zsynchronizuj (pull i push) albo wykonaj pull (merge) i ponów push.',
         'error.pullDiverged': 'Lokalna i zdalna gałąź rozeszły się; fast-forward jest niemożliwy. Użyj pull (merge) lub pull (rebase).',
         'error.pullConflict': 'Pull zatrzymał się na konfliktach: rozwiąż pliki konfliktów w „Zmianach” i zatwierdź zmiany.',
@@ -7046,6 +7060,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Namn på ny tagg',
         'prompt.fromHead': 'aktuell HEAD',
         'error.dismiss': 'Stäng',
+        'error.emptyPending': 'Inga filer i committlistan. Lägg först till de filer som ska committas i listan.',
         'error.pushRejected': 'Push avvisades: fjärrgrenen har commits som saknas lokalt. Synkronisera (pull och push) eller gör pull (merge) och pusha igen.',
         'error.pullDiverged': 'Lokalt och fjärr har båda flyttats; fast-forward är omöjligt. Använd pull (merge) eller pull (rebase).',
         'error.pullConflict': 'Pull stoppade på konflikter: lös konfliktfilerna under "Ändringar" och commit:a.',
@@ -7512,6 +7527,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Yeni etiket adı',
         'prompt.fromHead': 'geçerli HEAD',
         'error.dismiss': 'Kapat',
+        'error.emptyPending': 'Commit listesinde dosya yok. Commit edilecek dosyaları önce bu listeye ekleyin.',
         'error.pushRejected': 'Push reddedildi: uzak dalda yerelde olmayan commit\'ler var. Önce senkronize edin (pull ve push) veya pull (merge) yapıp yeniden push\'layın.',
         'error.pullDiverged': 'Yerel ve uzak dal ikisi de ilerledi; fast-forward mümkün değil. Pull (merge) veya pull (rebase) kullanın.',
         'error.pullConflict': 'Pull çakışmalarda durdu: "Değişiklikler" altında çakışan dosyaları çözüp commit\'leyin.',
@@ -7978,6 +7994,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Nama tag baru',
         'prompt.fromHead': 'HEAD saat ini',
         'error.dismiss': 'Tutup',
+        'error.emptyPending': 'Tidak ada berkas dalam daftar commit. Tambahkan berkas yang ingin dicommit ke daftar ini terlebih dahulu.',
         'error.pushRejected': 'Push ditolak: branch remote memiliki commit yang tidak ada di lokal. Sinkronkan (pull lalu push) atau pull (merge) lalu push lagi.',
         'error.pullDiverged': 'Lokal dan remote sama-sama maju; fast-forward tidak mungkin. Gunakan pull (merge) atau pull (rebase).',
         'error.pullConflict': 'Pull berhenti karena konflik: selesaikan file konflik di "Perubahan", lalu commit.',
@@ -8444,6 +8461,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'Tên thẻ mới',
         'prompt.fromHead': 'HEAD hiện tại',
         'error.dismiss': 'Đóng',
+        'error.emptyPending': 'Không có tệp trong danh sách chờ commit. Hãy thêm các tệp cần commit vào danh sách này trước.',
         'error.pushRejected': 'Push bị từ chối: nhánh remote có commit mà local chưa có. Hãy đồng bộ (pull rồi push) hoặc pull (merge) rồi push lại.',
         'error.pullDiverged': 'Local và remote đều đã tiến lên; không thể fast-forward. Dùng pull (merge) hoặc pull (rebase).',
         'error.pullConflict': 'Pull dừng do xung đột: giải quyết các tệp xung đột trong "Thay đổi" rồi commit.',
@@ -8910,6 +8928,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'اسم الوسم الجديد',
         'prompt.fromHead': 'HEAD الحالي',
         'error.dismiss': 'إغلاق',
+        'error.emptyPending': 'لا توجد ملفات في قائمة الانتظار. أضف الملفات التي تريد commit بها إلى هذه القائمة أولاً.',
         'error.pushRejected': 'تم رفض الدفع: الفرع البعيد يحتوي على commits غير موجودة محليًا. زامن أولًا (pull ثم push) أو اسحب (merge) ثم أعد الدفع.',
         'error.pullDiverged': 'تقدّم الفرعان المحلي والبعيد؛ لا يمكن fast-forward. استخدم pull (merge) أو pull (rebase).',
         'error.pullConflict': 'توقف pull بسبب تعارضات: حلّ ملفات التعارض في "التغييرات" ثم commit.',
@@ -9376,6 +9395,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'नए टैग का नाम',
         'prompt.fromHead': 'वर्तमान HEAD',
         'error.dismiss': 'बंद करें',
+        'error.emptyPending': 'कमिट सूची में कोई फ़ाइल नहीं है। पहले उन फ़ाइलों को इस सूची में जोड़ें जिन्हें कमिट करना है।',
         'error.pushRejected': 'पुश अस्वीकृत: रिमोट ब्रांच में ऐसे commits हैं जो लोकल में नहीं हैं। पहले सिंक करें (pull फिर push) या pull (merge) करके फिर से push करें।',
         'error.pullDiverged': 'लोकल और रिमोट दोनों आगे बढ़े हैं; fast-forward संभव नहीं। pull (merge) या pull (rebase) इस्तेमाल करें।',
         'error.pullConflict': 'pull conflicts पर रुक गया: "परिवर्तन" में conflict फ़ाइलें हल करें, फिर commit करें।',
@@ -9842,6 +9862,7 @@ window.__ModuleLoader__.load({
         'prompt.newTag': 'ชื่อแท็กใหม่',
         'prompt.fromHead': 'HEAD ปัจจุบัน',
         'error.dismiss': 'ปิด',
+        'error.emptyPending': 'ไม่มีไฟล์ในรายการรอคอมมิต ให้เพิ่มไฟล์ที่ต้องการคอมมิตลงในรายการนี้ก่อน',
         'error.pushRejected': 'Push ถูกปฏิเสธ: สาขา remote มี commit ที่ยังไม่มีในเครื่องนี้ ให้ sync (pull แล้ว push) หรือ pull (merge) แล้ว push อีกครั้ง',
         'error.pullDiverged': 'ทั้ง local และ remote มี commit ใหม่; fast-forward ไม่ได้ ใช้ pull (merge) หรือ pull (rebase)',
         'error.pullConflict': 'Pull หยุดเพราะมี conflict: แก้ไฟล์ที่ขัดแย้งใน "การเปลี่ยนแปลง" แล้ว commit',
@@ -18998,11 +19019,12 @@ window.__ModuleLoader__.load({
          output stays one hover away in the title. The two recoverable ones
          (push rejected, ff-only divergence) also offer the exact next action:
          Sync = pull with merge, then push again. */
-      const errorHint = errorCode === 'push-rejected' ? t('error.pushRejected')
-        : errorCode === 'pull-diverged' ? t('error.pullDiverged')
-          : errorCode === 'pull-conflict' ? t('error.pullConflict')
-            : errorCode === 'pull-dirty' ? t('error.pullDirty')
-              : null
+      const errorHint = errorCode === 'empty-pending' ? t('error.emptyPending')
+        : errorCode === 'push-rejected' ? t('error.pushRejected')
+          : errorCode === 'pull-diverged' ? t('error.pullDiverged')
+            : errorCode === 'pull-conflict' ? t('error.pullConflict')
+              : errorCode === 'pull-dirty' ? t('error.pullDirty')
+                : null
       const syncFromBanner = () => {
         setError(null)
         setErrorCode(null)
@@ -19080,7 +19102,11 @@ window.__ModuleLoader__.load({
           if (index === 0) {
             next0 = clamp(px / total)
           } else {
-            const rest = Math.max(1, total * (1 - ratios[0]) - HISTORY_GUTTER_PX)
+            /* 与 detailNode 的 calc((100% - round(r0*100)% - 18px) * r1)
+               分母逐字同源：列表按百分比取整后的 px，再扣两条 gutter 的
+               18px。Gutter 的 drag.size 就是详情栏真实宽，除回同一个
+               剩余宽才得到正确的 ratios[1]。 */
+            const rest = Math.max(1, total - Math.round(ratios[0] * 100) / 100 * total - HISTORY_GUTTER_PX * 2)
             next1 = clamp(px / rest)
           }
           const next = normalizeLayout(Object.assign({}, prev, { historyRatios: [next0, next1] }))
@@ -19090,9 +19116,12 @@ window.__ModuleLoader__.load({
       }
       const historyGutter = (index, nameKey) => {
         const ratios = historyRatios
+        /* 与 detailNode 的 calc 分母、onHistoryRatio(1) 的 rest 同源：
+           列表按 round(r0*100)% 取整，再扣两条 gutter 的 18px。这样
+           aria-valuenow、双击复位与 Gutter 实测的 drag.size 不漂移。 */
         const width = index === 0
           ? Math.round((paneBox.width || 0) * ratios[0])
-          : Math.round(((paneBox.width || 0) - (paneBox.width || 0) * ratios[0] - HISTORY_GUTTER_PX * 2) * ratios[1])
+          : Math.round(((paneBox.width || 0) - Math.round(ratios[0] * 100) / 100 * (paneBox.width || 0) - HISTORY_GUTTER_PX * 2) * ratios[1])
         return E(Gutter, {
           key: 'h-gutter-' + index,
           t: t, nameKey: nameKey, vertical: true, side: 'prev',
@@ -19128,13 +19157,18 @@ window.__ModuleLoader__.load({
                       onClick: () => { resetDiff(); setSelectedPath(null) },
                     }, E(Icon, { name: 'close', size: 14 }))),
                   E(DiffBody, { patch: patch, loading: patchLoading, t: t, onActiveFile: setDiffPath })))
+      /* 详情栏右边界（文件变更列表右边栏）在两栏状态也要能拖：gutter 1 恒定
+         渲染，其 side:'prev' 的 target 恒为 detailNode，onDrag 恒走
+         onHistoryRatio(1)。右侧列三栏是文件 diff，两栏是一个 flex 占位
+         （min-width:0，不吃 min-width:220px 的 diff 下限），这样拖的是详情栏
+         自身宽度而不是历史提交记录列，且比例仍记在 historyRatios。 */
       const historyPane = view === 'detail'
         ? E('div', { className: 'dig-history-columns', ref: historyZoneRef },
             listNode,
             historyGutter(0, 'history.columnList'),
             detailNode,
-            selectedPath === null ? null : historyGutter(1, 'history.columnFiles'),
-            fileDiffNode)
+            historyGutter(1, 'history.columnFiles'),
+            fileDiffNode === null ? E('div', { className: 'dig-hcol dig-hcol-spacer' }) : fileDiffNode)
         : E(HistoryList, historyListProps)
 
       /* The compact chrome renders the diff INSTEAD of the changes list (the
@@ -19466,13 +19500,17 @@ window.__ModuleLoader__.load({
         // Commit-and-push carries the confirm flag with it: the button already
         // says exactly what it will publish, so the host guard is satisfied by
         // the click itself rather than by a second dialog.
-        /* 待提交区非空时提交按钮只提交这批文件（pathspec commit）；否则维持
-           原语义提交整个 index。 */
+        /* 待提交区非空时提交按钮只提交这批文件（pathspec commit）；为空时不再
+           回退提交整个 index，直接给友好提示（避免宿主把 git 原文与变更文件名
+           回显成错误横幅）。setError/setErrorCode 在 Panel 顶部已声明。 */
         onCommit: async (message, amend, push) => {
           const paths = [...pendingPaths]
-          const result = paths.length > 0
-            ? await run('commit', { message: message, amend: amend, push: push === true, confirm: push === true, paths: paths, pathspec: true })
-            : await run('commit', { message: message, amend: amend, push: push === true, confirm: push === true })
+          if (paths.length === 0) {
+            setError(t('error.emptyPending'))
+            setErrorCode('empty-pending')
+            return undefined
+          }
+          const result = await run('commit', { message: message, amend: amend, push: push === true, confirm: push === true, paths: paths, pathspec: true })
           /* v0.37.9: 被 .gitignore 忽略的路径由宿主跳过（skipped:true 表示
              整批都没提交）。提示「已跳过、仍保留在待提交区」，且不清空标记。
              pushToast 在 run 之后声明，放在这里用不会违反不变量 12。 */
@@ -20588,6 +20626,9 @@ window.__ModuleLoader__.load({
       '.dig-hcol{min-width:120px;min-height:0;display:flex;flex-direction:column;overflow:hidden}',
       '.dig-hcol-detail{border-left:1px solid var(--dsw-alias-hairline,var(--dsw-alias-border-l1));overflow:auto}',
       '.dig-hcol-diff{min-width:220px;flex:1;border-left:1px solid var(--dsw-alias-hairline,var(--dsw-alias-border-l1))}',
+      /* 两栏时详情栏右侧的「呼吸」占位：只吃掉真正剩余的宽度，不带
+         .dig-hcol-diff 的 min-width:220px，窄容器不会挤出横向溢出。 */
+      '.dig-hcol-spacer{flex:1;min-width:0;min-height:0;border-left:1px solid var(--dsw-alias-hairline,var(--dsw-alias-border-l1))}',
       '.dig-hcol-diff .dig-diff-pane{flex:1;min-height:0}',
       '.dig-hcol-detail .dig-detail{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:visible}',
       '.dig-history-scroll{flex:1;overflow:auto}',

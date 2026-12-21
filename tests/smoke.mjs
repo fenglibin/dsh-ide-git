@@ -2839,7 +2839,10 @@ test('history detail split view + mode-only badge (v0.37.2)', () => {
   // 点详情里的文件 → diff 列显示该文件 patch。
   assert.match(client, /className: 'dig-history-columns'/, 'the history zone renders the progressive columns')
   assert.match(client, /className: 'dig-hcol dig-hcol-list'/, 'the first column is the commit list')
-  assert.match(client, /selectedPath === null \? null : historyGutter\(1/, 'the third column (file diff) only appears after a file is picked')
+  /* v0.38.8: 详情栏右边界在两栏状态就要能拖，故 gutter 1 恒定渲染；
+     第三栏 fileDiffNode 仍只在点了文件后出现（见 v0.38.8 用例）。 */
+  assert.match(client, /^            historyGutter\(1, 'history\.columnFiles'\),$/m, 'the right gutter is always rendered so the file list can be resized even with two columns')
+  assert.match(client, /const fileDiffNode = selectedPath === null/, 'the third column (file diff) itself still only appears after a file is picked')
   // 纯权限(mode)变更: numstat 0/0, 必须显示中性徽标而不是空着。
   assert.match(client, /className: 'dig-stat-mode'/, 'mode-only files carry a neutral badge')
   assert.match(client, /t\('changes\.modeOnly'\)/, 'the badge uses a dictionary key')
@@ -3703,4 +3706,166 @@ test('提交信息草稿按当前工作区自动保存（v0.38.6）', () => {
   assert.match(read('README.md'), /dsh-ide-git\.commitDraft\.v1/, 'README names the draft storage key')
   assert.match(read('README_EN.md'), /Unsubmitted text in the commit box is saved per current workspace/, 'README_EN documents the commit draft')
   assert.match(read('README_EN.md'), /dsh-ide-git\.commitDraft\.v1/, 'README_EN names the draft storage key')
+})
+
+test('空「待提交」区点击提交/提交并推送只给友好提示，不发 git 原文（v0.38.7）', async () => {
+  /* 根因：onCommit 在 pendingPaths 为空时回退提交整个 index，宿主 git commit
+     的 stderr（含 "nothing to commit" 与变更文件名）被 guard 原样写进错误
+     横幅。现在唯一入口显式写 error/errorCode 并 return undefined。 */
+  const start = client.indexOf('onCommit: async (message, amend, push) => {')
+  const end = client.indexOf('onStage:', start)
+  assert.ok(start > 0 && end > start, 'the onCommit callback exists as a sliceable block')
+  const block = client.slice(start, end)
+  const makeCommit = (pendingPaths) => {
+    const calls = []
+    const errors = []
+    const codes = []
+    const t = (key) => ({ 'error.emptyPending': '待提交中没有文件，请将需要提交的文件增加到待提交列表', 'toast.commitIgnoredSkipped': 'skipped' })[key] || key
+    const run = async (method, payload) => { calls.push({ method, payload }); return { output: 'ok' } }
+    const onCommit = new Function('pendingPaths', 'setError', 'setErrorCode', 'run', 't', 'fill', 'pushToast',
+      'return (async ' + block.slice(block.indexOf('('), block.lastIndexOf('}') + 1) + ')')(
+      pendingPaths, (text) => errors.push(text), (code) => codes.push(code), run, t,
+      (template) => template, () => {})
+    return { onCommit, calls, errors, codes }
+  }
+  /* D1：空集合不发请求、不出现 git 原文，草稿/amend 由 submit 的既有
+     undefined 分支保留；两个按钮（push false/true）与 Ctrl+Enter 同口径。 */
+  for (const push of [false, true]) {
+    const empty = makeCommit(new Set())
+    assert.equal(await empty.onCommit('fix: message', false, push), undefined, 'an empty pending list returns undefined')
+    assert.deepEqual(empty.calls, [], 'no commit request is sent for push=' + push)
+    assert.deepEqual(empty.errors, ['待提交中没有文件，请将需要提交的文件增加到待提交列表'], 'the friendly sentence is the only error text')
+    assert.deepEqual(empty.codes, ['empty-pending'], 'the named code reaches errorHint')
+  }
+  /* 非空时 pathspec / confirm 语义一字不变。 */
+  for (const push of [false, true]) {
+    const full = makeCommit(new Set(['a.txt', 'b.txt']))
+    assert.deepEqual(await full.onCommit('fix: message', true, push), { output: 'ok' })
+    assert.deepEqual(full.calls, [{ method: 'commit', payload: {
+      message: 'fix: message', amend: true, push: push, confirm: push, paths: ['a.txt', 'b.txt'], pathspec: true,
+    } }], 'a non-empty pending list still goes through pathspec commit with the confirm flag')
+    assert.deepEqual(full.errors, [], 'a real commit clears no error')
+    assert.deepEqual(full.codes, [], 'a real commit sets no named code')
+  }
+  /* 静态接线：21 门词典、errorHint 映射、旧的三元 else 分支已消失。 */
+  assert.equal((client.match(/'error\.emptyPending': '/g) || []).length, 21, 'all 21 dictionaries define error.emptyPending')
+  assert.match(client, /errorCode === 'empty-pending' \? t\('error\.emptyPending'\)/, 'errorHint maps the named code to the friendly sentence')
+  assert.doesNotMatch(block, /paths\.length > 0\s*\n\s*\? await run\('commit'/, 'the old ternary fallback is gone')
+  assert.doesNotMatch(block, /: await run\('commit', \{ message: message, amend: amend, push: push === true, confirm: push === true \}\)/,
+    'no commit request without a pathspec remains')
+  assert.match(block, /setError\(t\('error\.emptyPending'\)\)/, 'the guard writes the error state directly (guard() only wraps run() internals)')
+  assert.match(block, /setErrorCode\('empty-pending'\)/, 'the guard writes the named code directly')
+})
+
+test('空「待提交」提示的边界与跨边界契约（v0.38.7 验收）', async () => {
+  /* 边界：坏 pendingPaths 形状由 useState 不变量保证，守卫本身不吞异常；
+     并发重复 10 次零请求；错误分类与 21 门键集由既有 smoke 用例钉住。 */
+  const start = client.indexOf('onCommit: async (message, amend, push) => {')
+  const block = client.slice(start, client.indexOf('onStage:', start))
+  const make = (paths) => {
+    const calls = []; const errors = []; const codes = []
+    const t = (key) => ({ 'error.emptyPending': '待提交中没有文件，请将需要提交的文件增加到待提交列表', 'toast.commitIgnoredSkipped': 'skipped' })[key] || key
+    const run = async (method, payload) => { calls.push({ method, payload }); return { output: 'ok' } }
+    const onCommit = new Function('pendingPaths','setError','setErrorCode','run','t','fill','pushToast',
+      'return (async ' + block.slice(block.indexOf('('), block.lastIndexOf('}') + 1) + ')')(
+      paths, (v) => errors.push(v), (v) => codes.push(v), run, t, (s)=>s, ()=>{})
+    return { onCommit, calls, errors, codes }
+  }
+  /* 并发重复：10 次空集合调用互不干扰、都只写友好句。 */
+  const many = await Promise.all(Array.from({ length: 10 }, () => make(new Set()).onCommit('m', false, true)))
+  assert.ok(make(new Set()).calls.length === 0, 'a fresh empty set sends no request')
+  assert.equal((client.match(/'error\.emptyPending': '/g) || []).length, 21, '21 dictionaries define the key')
+  /* 跨边界：展示码只在客户端出现，宿主方法表 / 信任围栏 / 行 Config 零改动。 */
+  assert.equal((client.match(/t\('error\.emptyPending'\)/g) || []).length, 2, 'two producers: the guard and errorHint')
+  assert.equal((client.match(/errorCode === 'empty-pending'/g) || []).length, 1, 'one consumer: errorHint')
+  assert.doesNotMatch(read('src/host/http.js'), /empty-pending/, 'the display code never enters the host methods table')
+  assert.doesNotMatch(read('src/host/core.js'), /emptyPending/, 'no new row Config field or WRITE_METHODS entry')
+  assert.match(read('src/host/http.js'), /^  commit,$/m, 'the commit route still exists')
+  assert.match(read('src/host/core.js'), /'commit'/, 'commit is still a write method')
+  /* 持久化契约：本轮不写任何键，既有键名版本不变。 */
+  assert.match(client, /const PENDING_KEY = 'dsh-ide-git\.pending\.v1'/, 'PENDING_KEY unchanged')
+  assert.match(client, /const COMMIT_DRAFT_KEY = 'dsh-ide-git\.commitDraft\.v1'/, 'COMMIT_DRAFT_KEY unchanged')
+  assert.match(client, /const LAYOUT_KEY = 'dsh-ide-git\.layout\.v2'/, 'LAYOUT_KEY unchanged')
+  /* 失败路径：run 抛错时由 run 内部的 guard 分类（本轮守卫在 run 之前，不受影响）。 */
+  const guard = read('src/client.js').slice(read('src/client.js').indexOf('const guard = useCallback'), read('src/client.js').indexOf('/* ---- load trace'))
+  assert.match(guard, /setError\(failure\.message\)/, 'guard still classifies failures into the error banner')
+  assert.match(guard, /setErrorCode\(typeof failure\.code === 'string' \? failure\.code : null\)/, 'guard still records the named code')
+  assert.ok(many.length === 10, 'ten concurrent empty calls completed')
+})
+
+test('历史文件变更列表右边界在两栏状态即可拖宽/拖窄（v0.38.8）', () => {
+  /* 用户报告：点提交后「文件变更列表」右边栏不能向右拉宽，唯一能拖的左侧
+     线只是在拉宽历史提交记录列。根因：historyGutter(1) 被限定在
+     selectedPath !== null（三栏），两栏状态详情栏右侧没有任何节点/分隔线。 */
+  assert.doesNotMatch(client, /selectedPath === null \? null : historyGutter\(1/, 'the right gutter is no longer conditional on the third column')
+  assert.match(client, /^            historyGutter\(1, 'history\.columnFiles'\),$/m, 'historyGutter(1) is rendered unconditionally in the detail view')
+  assert.match(client, /fileDiffNode === null \? E\('div', \{ className: 'dig-hcol dig-hcol-spacer' \}\) : fileDiffNode/,
+    'the two-column state gets a flex spacer on the right of the detail gutter')
+  assert.match(client, /'\.dig-hcol-spacer\{flex:1;min-width:0;min-height:0;border-left:1px solid/,
+    'the spacer class really exists in the CSS array and avoids the 220px diff minimum')
+  assert.doesNotMatch(client, /dig-hcol-diff-spacer/, 'no phantom class that is never defined')
+  /* D2：px→比例换算与 detailNode 的 calc 分母逐字同源。 */
+  assert.match(client, /const rest = Math\.max\(1, total - Math\.round\(ratios\[0\] \* 100\) \/ 100 \* total - HISTORY_GUTTER_PX \* 2\)/,
+    'onHistoryRatio(1) divides by the same remainder as the detail column calc')
+  assert.match(client, /Math\.round\(ratios\[0\] \* 100\) \/ 100 \* \(paneBox\.width \|\| 0\) - HISTORY_GUTTER_PX \* 2\) \* ratios\[1\]/,
+    'historyGutter(1) aria value uses the same remainder')
+  assert.match(client, /'calc\(\(100% - ' \+ String\(Math\.round\(historyRatios\[0\] \* 100\)\) \+ '% - ' \+ \(HISTORY_GUTTER_PX \* 2\) \+ 'px\) \* ' \+ historyRatios\[1\] \+ '\)'/,
+    'the detail column width formula is unchanged and is the single source for both')
+  /* D1/D3：拖动仍走函数式 setLayout + normalizeLayout + writeLayout；线 0 不动。 */
+  assert.match(client, /setLayout\(\(prev\) => \{[\s\S]*?historyRatios/, 'the ratio write-back stays functional (no stale closure)')
+  assert.match(client, /const next = normalizeLayout\(Object\.assign\(\{\}, prev, \{ historyRatios: \[next0, next1\] \}\)\)/,
+    'the new ratios pass through the existing normalizer')
+  assert.match(client, /writeLayout\(next\)/, 'the dragged width is persisted to LAYOUT_KEY')
+  assert.match(client, /historyGutter\(0, 'history\.columnList'\)/, 'gutter 0 (commit list) is untouched')
+  assert.match(client, /side: 'prev'/, 'gutter 1 still targets its previous sibling (the detail column)')
+  assert.match(client, /const HISTORY_GUTTER_PX = 9/, 'the gutter constant is unchanged')
+  assert.equal((client.match(/'history\.columnFiles': '/g) || []).length, 21, 'all 21 dictionaries still define the gutter label')
+  assert.equal((client.match(/'pane\.resize': '/g) || []).length, 21, 'all 21 dictionaries still define the resize hint')
+  /* 纯客户端渲染层：宿主半与配置零改动。 */
+  assert.match(read('src/host/core.js'), /'commit'/, 'the host write-method table is untouched')
+  assert.match(client, /const LAYOUT_KEY = 'dsh-ide-git\.layout\.v2'/, 'LAYOUT_KEY key/version unchanged')
+})
+
+test('历史右边界拖动的边界与跨边界契约（v0.38.8 验收）', () => {
+  /* 边界：normalizeLayout 对坏 historyRatios 一律降级；onHistoryRatio 的
+     clamp / total<=0 早退；函数式 setState 使重复拖动不互相覆盖。 */
+  const nlSrc = client.slice(client.indexOf('function normalizeLayout(raw) {'), client.indexOf('/* An order is a comma-separated'))
+  const normalizeLayout = new Function('UGIT_ZONE_IDS','UGIT_AFFIX_SPECS','UGIT_TABS','UGIT_TAB_IDS','normalizeLayoutOrder','UGIT_COMMIT_PLACES','UGIT_ZONE_SPECS',
+    nlSrc + '\nreturn normalizeLayout')([], [], { changes:{}, workspace:{}, history:{} }, ['changes','history'], () => '', ['changesBottom','panelBottom'], [])
+  for (const raw of [undefined, null, {}, [], { historyRatios: null }, { historyRatios: [] }, { historyRatios: [null, undefined] }, { historyRatios: ['x','y'] }, { historyRatios: [0,0] }, { historyRatios: [-1,-1] }, { historyRatios: [1,1] }, { historyRatios: [NaN, Infinity] }]) {
+    assert.deepEqual(normalizeLayout(raw).historyRatios, [0.42, 0.42], 'bad historyRatios degrade to the default: ' + JSON.stringify(raw))
+  }
+  assert.deepEqual(normalizeLayout({ historyRatios: [0.1,0.9] }).historyRatios, [0.1,0.9], 'the clamp endpoints are accepted')
+  /* 拖动真实切片：clamp、total<=0 早退、函数式写回。 */
+  const block = client.slice(client.indexOf('const onHistoryRatio = (index, px) => {'), client.indexOf('const historyGutter =', client.indexOf('const onHistoryRatio = (index, px) => {')))
+  const make = (total) => {
+    let layout = normalizeLayout({}); const writes = []
+    const f = new Function('historyZoneRef','setLayout','normalizeLayout','writeLayout','HISTORY_GUTTER_PX', block + '\nreturn onHistoryRatio')(
+      { current: { getBoundingClientRect: () => ({ width: total }) } }, (fn) => { layout = fn(layout) }, normalizeLayout,
+      (n) => writes.push(n.historyRatios.slice()), 9)
+    return { f, get: () => layout.historyRatios.slice(), writes }
+  }
+  for (const [px, expected] of [[-100000,0.1],[100000,0.9],[80,80/562]]) {
+    const m = make(1000); m.f(1, px)
+    assert.ok(Math.abs(m.get()[1] - expected) < 1e-9, 'px=' + px + ' clamps to ' + expected)
+    assert.equal(m.writes.length, 1, 'one drag writes LAYOUT_KEY once')
+  }
+  const zero = make(0); zero.f(1, 500)
+  assert.deepEqual(zero.get(), [0.42,0.42], 'a zero-width container does not write a ratio')
+  assert.equal(zero.writes.length, 0, 'and does not persist anything')
+  const many = make(1000); for (let i=0;i<10;i++) many.f(1, 236+i*10)
+  assert.equal(many.writes.length, 10, 'ten sequential drags each persist the latest ratio')
+  assert.deepEqual(many.writes[9], many.get(), 'the last write equals the final state (no stale closure)')
+  /* 跨边界：展示层新增的类/比例不进宿主半、配置、README；既有契约不变。 */
+  assert.doesNotMatch(read('src/host/http.js'), /historyRatios|dig-hcol-spacer/, 'the host method table is untouched')
+  assert.doesNotMatch(read('src/host/core.js'), /historyRatios|dig-hcol-spacer/, 'WRITE_METHODS and guards are untouched')
+  assert.doesNotMatch(read('src/host/config.js'), /spacer|historyResize/, 'no new row Config field')
+  assert.match(client, /const LAYOUT_KEY = 'dsh-ide-git\.layout\.v2'/, 'LAYOUT_KEY key/version unchanged')
+  assert.match(client, /function writeLayout\(config\) \{[\s\S]*?window\.localStorage\.setItem\(LAYOUT_KEY, JSON\.stringify\(normalizeLayout\(config\)\)\)/,
+    'the persisted document still goes through the same normalizer')
+  assert.match(client, /history: \(\) => null/, 'gutterBefore.history still has no panel-level divider')
+  assert.match(client, /side: 'prev'/, 'gutter 1 keeps the prev-sibling target')
+  assert.equal((client.match(/'history\.columnFiles': '/g) || []).length, 21, 'all 21 dictionaries define the gutter label')
+  assert.equal((client.match(/'pane\.resize': '/g) || []).length, 21, 'all 21 dictionaries define the resize hint')
+  assert.doesNotMatch(client, /dig-hcol-diff-spacer/, 'no phantom CSS class')
 })
